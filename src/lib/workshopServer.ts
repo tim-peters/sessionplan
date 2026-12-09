@@ -224,6 +224,64 @@ export const fetchServerSessionStatus = async (
   }
 };
 
+/** Keys the server accepts per batch version lookup (VERSIONS_BATCH_MAX). */
+export const SERVER_VERSIONS_BATCH_MAX = 50;
+
+/**
+ * Stored version per key, `null` when the session no longer exists. Used by
+ * the session history list to fetch the full (encrypted) plan only for links
+ * that changed since the last check.
+ */
+export type FetchServerSessionVersionsResult =
+  | { status: 'ok'; versions: Record<string, number | null> }
+  | { status: 'rateLimited'; retryAfterMs: number | null }
+  | { status: 'error' };
+
+export const fetchServerSessionVersions = async (
+  keys: readonly string[],
+): Promise<FetchServerSessionVersionsResult> => {
+  const validKeys = [...new Set(keys)].filter((key) => KEY_REGEX.test(key));
+  const versions: Record<string, number | null> = {};
+
+  for (let start = 0; start < validKeys.length; start += SERVER_VERSIONS_BATCH_MAX) {
+    const chunk = validKeys.slice(start, start + SERVER_VERSIONS_BATCH_MAX);
+    let response: Response;
+    try {
+      response = await fetch(`${SESSIONS_API}?versions=${chunk.map(encodeURIComponent).join(',')}`, {
+        headers: {
+        },
+        signal: timeoutSignal(FETCH_TIMEOUT_MS),
+      });
+    } catch (error) {
+      console.error('Failed to fetch session versions:', error);
+      return { status: 'error' };
+    }
+
+    if (response.status === 429) {
+      return { status: 'rateLimited', retryAfterMs: parseRetryAfterMs(response.headers.get('Retry-After')) };
+    }
+    if (!response.ok) {
+      return { status: 'error' };
+    }
+
+    try {
+      const json = await response.json();
+      const received = json?.versions;
+      if (!received || typeof received !== 'object') return { status: 'error' };
+      for (const key of chunk) {
+        const value = received[key];
+        // Keys the server left out stay unknown rather than "deleted".
+        if (typeof value === 'number' || value === null) versions[key] = value;
+      }
+    } catch (error) {
+      console.error('Invalid session versions response:', error);
+      return { status: 'error' };
+    }
+  }
+
+  return { status: 'ok', versions };
+};
+
 export const fetchServerSession = async (
   key: string,
   access?: ServerSessionAccess,

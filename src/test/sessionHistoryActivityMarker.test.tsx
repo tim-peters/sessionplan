@@ -19,6 +19,10 @@ vi.mock('@/lib/workshopServer', async (importOriginal) => {
       data: makeWorkshop({ workshop: { ...makeWorkshop().workshop, title: `Plan ${key}` } }),
       version: serverVersions[key],
     })),
+    fetchServerSessionVersions: vi.fn(async (keys: readonly string[]) => ({
+      status: 'ok',
+      versions: Object.fromEntries(keys.map((key) => [key, serverVersions[key] ?? null])),
+    })),
   };
 });
 
@@ -92,7 +96,8 @@ describe('SessionHistoryList activity marker', () => {
     renderList();
 
     await waitFor(() => expect(markerIn(`Plan ${changedKey}`)).not.toBeNull());
-    expect(markerIn(`Plan ${sameKey}`)).toBeNull();
+    // Unchanged version: no full fetch, so the stored title stays.
+    expect(markerIn('Plan same')).toBeNull();
     expect(markerIn(`Plan ${unknownKey}`)).toBeNull();
     expect(markerIn('Plan local')).toBeNull();
   });

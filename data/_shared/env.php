@@ -16,6 +16,13 @@
 
 declare(strict_types=1);
 
+// Mindestversion: klare Meldung statt eines späteren "undefined function"-Fatals.
+// Gleicher Guard in api.php (Snapshot-Endpunkte laden env.php nicht).
+if (PHP_VERSION_ID < 80300) {
+    http_response_code(500);
+    exit('Sessionplan requires PHP 8.3 or newer (running ' . PHP_VERSION . ').');
+}
+
 if (!function_exists('backend_env_load')) {
     /**
      * Lädt Umgebungsvariablen aus einer .env-Datei. Idempotent: nach dem
@@ -57,7 +64,7 @@ if (!function_exists('backend_env_load')) {
                 if ($line === '' || $line[0] === '#') {
                     continue;
                 }
-                if (strpos($line, 'export ') === 0) {
+                if (str_starts_with($line, 'export ')) {
                     $line = ltrim(substr($line, 7));
                 }
                 $eq = strpos($line, '=');

@@ -10,7 +10,13 @@ import {
   setHistoryStatusBackoffUntil,
   upsertSessionToHistory,
 } from '@/lib/workshopLocalStorage';
-import { deleteServerSession, fetchServerSessionStatus, getServerSessionAccess, isLegacyServerKey } from '@/lib/workshopServer';
+import {
+  deleteServerSession,
+  fetchServerSessionStatus,
+  fetchServerSessionVersions,
+  getServerSessionAccess,
+  isLegacyServerKey,
+} from '@/lib/workshopServer';
 import { mapWithConcurrency } from '@/lib/concurrency-limit';
 import { canDeleteSessionHistoryKind, getSessionHistoryKind } from '@/lib/session-history-kind';
 import { SessionKindIcon } from '@/components/atoms/SessionKindIcon';
@@ -139,7 +145,48 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
 
     if (dynamicSessions.length === 0) return;
 
-    mapWithConcurrency(dynamicSessions, SESSION_HISTORY_STATUS_CONCURRENCY, async (entry, stop) => {
+    const backOff = (retryAfterMs: number | null) => {
+      setHistoryStatusBackoffUntil(Date.now() + (retryAfterMs ?? SESSION_HISTORY_RATE_LIMIT_BACKOFF_MS));
+    };
+
+    const refresh = async (): Promise<SessionHistoryEntry[]> => {
+      // One cheap request for all versions; the full encrypted plan is only
+      // fetched for links that changed since this browser last looked.
+      const lookup = await fetchServerSessionVersions(dynamicSessions.map((entry) => entry.serverKey!));
+      if (lookup.status === 'rateLimited') {
+        backOff(lookup.retryAfterMs);
+        return [];
+      }
+      // Keep the stored state; the next visit tries again.
+      if (lookup.status === 'error' || cancelled) return [];
+
+      const checkedAt = Date.now();
+      const settled: SessionHistoryEntry[] = [];
+      const changed: SessionHistoryEntry[] = [];
+      for (const entry of dynamicSessions) {
+        const version = lookup.versions[entry.serverKey!];
+        if (version === undefined) continue;
+        if (version === null) {
+          const updatedEntry = { ...entry, unavailable: true, statusCheckedAt: checkedAt };
+          upsertSessionToHistory(updatedEntry);
+          settled.push(updatedEntry);
+          continue;
+        }
+        const knownVersion = entry.statusVersion ?? entry.seenVersion;
+        if (knownVersion !== undefined && version <= knownVersion) {
+          const updatedEntry = { ...entry, statusCheckedAt: checkedAt };
+          upsertSessionToHistory(updatedEntry);
+          settled.push(updatedEntry);
+          continue;
+        }
+        changed.push(entry);
+      }
+
+      const fetched = await mapWithConcurrency(changed, SESSION_HISTORY_STATUS_CONCURRENCY, fetchEntry);
+      return [...settled, ...fetched];
+    };
+
+    const fetchEntry = async (entry: SessionHistoryEntry, stop: () => void): Promise<SessionHistoryEntry> => {
       if (cancelled) {
         stop();
         return entry;
@@ -173,13 +220,13 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
       if (result.rateLimited) {
         // Stop sending more requests and pause until the server's window passes.
         stop();
-        setHistoryStatusBackoffUntil(
-          Date.now() + (result.rateLimited.retryAfterMs ?? SESSION_HISTORY_RATE_LIMIT_BACKOFF_MS),
-        );
+        backOff(result.rateLimited.retryAfterMs);
       }
 
       return entry;
-    }).then((updatedEntries) => {
+    };
+
+    refresh().then((updatedEntries) => {
       if (cancelled) return;
       const updates = new Map(updatedEntries.map((entry) => [entry.id, entry]));
       setSessions((current) => current.map((entry) => updates.get(entry.id) ?? entry));
@@ -424,7 +471,7 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
                 size="sm"
                 className="h-7 p-0 px-3 text-xs text-muted-foreground hover:text-foreground"
               >
-                {t('sessionHistory.hideAll')}
+                {t('sessionHistory.hideAll')} ({sessions.length})
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>

@@ -99,7 +99,7 @@ To work on the planner together with the sessions API locally:
    document root for anything beyond local experiments.
 
 Run the two servers separately with `npm run dev` and `npm run dev:api` if
-you prefer individual terminals (PHP ≥ 7.4 required).
+you prefer individual terminals (PHP ≥ 8.3 required).
 
 ## License
 

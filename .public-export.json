@@ -1,7 +1,7 @@
 {
   "formatVersion": 2,
-  "publicRevision": "6b50383f2566",
-  "generated": "2026-12-09T14:41:46+01:00",
+  "publicRevision": "e0ed7f2a18f2",
+  "generated": "2026-12-09T17:06:44+01:00",
   "source": "commit",
   "files": [
     ".env.example",

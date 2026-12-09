@@ -9,6 +9,7 @@
  * Endpoints
  * ---------
  *  GET  ?id=<id>               → 200 { data } | 404 { error }
+ *  GET  ?versions=<id>,<id>,…  → 200 { versions: { <id>: <n> | null } } (max 50)
  *  POST                        → 201 { key, version }
  *  PUT  ?id=<id>&version=<n>   + Bearer editor capability → 200 { success, version }
  *  DELETE ?id=<id>             + Bearer editor capability → 200 { success }
@@ -93,6 +94,8 @@ define('MAX_SESSIONS_PER_IP', 200);
 define('RATE_LIMIT_MAX', 10);               // Max POST/DELETE requests per IP per window
 define('RATE_LIMIT_PUT_MAX', 120);          // Max PUT requests per IP per window (autosave)
 define('RATE_LIMIT_GET_MAX', 300);          // Max GET requests per IP per window
+define('RATE_LIMIT_VERSIONS_MAX', 30);      // Max batch version lookups per IP per window
+define('VERSIONS_BATCH_MAX', 50);           // Max keys per batch version lookup
 define('RATE_LIMIT_WINDOW', 60);            // Window in seconds
 define('RATE_LIMIT_CLEANUP_PROB', 2);       // % chance of opportunistic cleanup per call
 define('PER_IP_WINDOW_MAX_AGE', 30 * 24 * 3600); // 30 days — drop stale per-IP ledgers
@@ -462,9 +465,12 @@ function check_rate_limit(string $namespace = 'post'): void
     // the storage tree so the sweep's glob pattern picks them up uniformly.
     $file  = RATE_LIMIT_DIR . '/' . $hash . '.json';
     $now   = time();
-    $limit = ($namespace === 'put')
-        ? RATE_LIMIT_PUT_MAX
-        : (($namespace === 'get') ? RATE_LIMIT_GET_MAX : RATE_LIMIT_MAX);
+    $limits = [
+        'put'      => RATE_LIMIT_PUT_MAX,
+        'get'      => RATE_LIMIT_GET_MAX,
+        'versions' => RATE_LIMIT_VERSIONS_MAX,
+    ];
+    $limit = $limits[$namespace] ?? RATE_LIMIT_MAX;
 
     $fp = @fopen($file, 'c+');
     if ($fp === false) {
@@ -637,6 +643,40 @@ switch ($method) {
 
     // ── GET: retrieve a session ───────────────────────────────────────────────
     case 'GET':
+        // Batch version lookup for the session history list: one request
+        // instead of one full GET per entry. Returns only the stored version
+        // counter, which the server already knows in plaintext.
+        if (isset($_GET['versions'])) {
+            if ($key !== null) {
+                json_error(400, 'Use either id or versions, not both.');
+            }
+
+            check_rate_limit('versions');
+
+            $keys = array_values(array_unique(array_filter(
+                explode(',', (string) $_GET['versions']),
+                static fn(string $k): bool => $k !== ''
+            )));
+            if (count($keys) === 0) {
+                json_error(400, 'Missing versions parameter.');
+            }
+            if (count($keys) > VERSIONS_BATCH_MAX) {
+                json_error(400, 'Too many keys. At most ' . VERSIONS_BATCH_MAX . ' per request.');
+            }
+
+            $versions = [];
+            foreach ($keys as $batchKey) {
+                validate_key($batchKey);
+                $batchPath = session_path($batchKey);
+                $batchContent = is_file($batchPath) ? @file_get_contents($batchPath) : false;
+                $batchData = is_string($batchContent) ? json_decode($batchContent, true) : null;
+                // null = not found (deleted, trashed or never existed).
+                $versions[$batchKey] = is_array($batchData) ? (int) ($batchData['_v'] ?? 0) : null;
+            }
+
+            json_success(['versions' => $versions]);
+        }
+
         if ($key === null) {
             json_error(400, 'Missing key parameter.');
         }
