@@ -22,6 +22,7 @@ export interface WorkshopItem {
   material: string;
   personIds?: string[]; // IDs of assigned persons
   lanePersons?: Record<number, string[]>; // For breakouts: persons per lane/room
+  laneNames?: Record<number, string>; // For breakouts: custom room names per lane/room; missing or empty shows "Room N"
   children?: WorkshopItem[];
   parallel?: boolean;
   lanes?: number; // For breakout: number of parallel lanes/rooms

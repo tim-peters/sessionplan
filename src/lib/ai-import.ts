@@ -2,7 +2,8 @@
  * ai-import — constants and helpers for the AI-assisted session import dialog.
  *
  * Role: Central place for the external URLs the AI import paths reference
- *       (MCP docs, Claude plugin install snippets, OpenAPI spec, ChatGPT app),
+ *       (MCP docs, Claude plugin store link + Claude Code install snippets,
+ *       OpenAPI spec, ChatGPT app),
  *       the agent-briefing template the "Code Agent" tab copies to the
  *       clipboard, and the shared clipboard helper. Keeps
  *       AiImportPathConnect/Manual/Agent pure presentation components.
@@ -15,13 +16,19 @@ export const MCP_DOCS_URL = 'https://sessionplan.de/mcp.md';
 export const API_SKILL_URL = 'https://sessionplan.de/data/sessionplan-api.md';
 export const OPENAPI_URL = 'https://sessionplan.de/data/openapi.yaml';
 
-// Claude plugin install snippets (two-line copy block)
+// Claude plugin — primary path: one-click install from the official Claude
+// plugin directory (claude.ai web + desktop app).
+export const CLAUDE_PLUGIN_STORE_URL =
+  'https://claude.ai/customize/plugins/id/89a8ce5a-c7a7-47d1-a5e3-7db1b05fc357%40anthropic-plugin-directory';
+
+// Claude Code fallback — install snippets (two-line copy block) and the
+// public plugin source repository.
 export const CLAUDE_MARKETPLACE_ADD = '/plugin marketplace add tim-peters/sessionplan-claude-plugin';
 export const CLAUDE_PLUGIN_INSTALL = '/plugin install sessionplan@sessionplan';
 export const CLAUDE_PLUGIN_REPO_URL = 'https://github.com/tim-peters/sessionplan-claude-plugin';
 
 // Example prompt placeholder shown beneath the install snippet. i18n-loaded
-// by the tab component (see settings.aiConnectClaudePromptExample) — this
+// by the tab component (see settings.aiConnectPromptExample) — this
 // module stays free of localized copy.
 export const CLAUDE_EXAMPLE_PROMPT_PLACEHOLDER = '[example-prompt]';
 
@@ -33,8 +40,8 @@ export const SESSIONPLAN_CHATGPT_APP_URL =
   'https://chatgpt.com/plugins/plugin_asdk_app_6a85ce1d322881919f2f89fa715f0739';
 
 /**
- * Build the Claude install snippet used as the read-only copy block on the
- * "Weg A — Connect" tab. Kept here so both the snippet and the per-line
+ * Build the Claude Code install snippet used as the read-only copy block in
+ * the collapsible "Claude Code" area of the "Weg A — Connect" tab. Kept here so both the snippet and the per-line
  * constants share a single source of truth.
  */
 export const buildClaudeInstallSnippet = (): string =>

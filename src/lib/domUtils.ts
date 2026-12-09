@@ -6,6 +6,8 @@
  *       and other pointer-interaction code.
  */
 
+import type { KeyboardEvent } from 'react';
+
 /**
  * DOM utility functions
  */
@@ -163,4 +165,14 @@ export const isMacPlatform = (): boolean => {
   const uaData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
   const platform = uaData?.platform ?? navigator.platform;
   return platform.toUpperCase().includes('MAC');
+};
+
+/**
+ * Enter leaves a single-line field with its value kept: the field blurs, so
+ * whatever commits on blur commits now. Composition (IME) Enters are left alone.
+ */
+export const blurOnEnter = (event: KeyboardEvent<HTMLElement>): void => {
+  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+  event.preventDefault();
+  event.currentTarget.blur();
 };

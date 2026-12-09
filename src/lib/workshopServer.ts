@@ -9,6 +9,12 @@ const FETCH_TIMEOUT_MS = 10_000;
 const PUT_TIMEOUT_MS = 15_000;
 
 export type SessionUnavailableReason = 'offline' | 'network' | 'server' | 'timeout' | 'missingKey' | 'invalidKey';
+/**
+ * Why a link opened from the address bar shows a full-page error instead of a
+ * plan: the Dynamic Link could not be loaded, does not exist, or a snapshot
+ * link (#data=) could not be read.
+ */
+export type LinkErrorKind = SessionUnavailableReason | 'notFound' | 'unreadable';
 export type ServerSessionAccess = { encryptionKey: string | null; writeCapability: string | null };
 
 export const isLegacyServerKey = (key: string): boolean => /^[a-f0-9]{12}$/.test(key);
@@ -79,7 +85,16 @@ export const createServerSession = async (data: WorkshopData): Promise<{ key: st
 export type FetchServerSessionResult =
   | { status: 'available'; data: WorkshopData; version: number; commitId?: string }
   | { status: 'not-found' }
-  | { status: 'unavailable'; reason: SessionUnavailableReason };
+  | {
+      status: 'unavailable';
+      reason: SessionUnavailableReason;
+      /**
+       * Set when the server answered 429. `reason` stays 'server' so existing
+       * callers keep treating it as a transient outage; background refreshes
+       * (session history) use it to back off. Milliseconds from Retry-After.
+       */
+      rateLimited?: { retryAfterMs: number | null };
+    };
 
 const isAbortError = (error: unknown): boolean =>
   error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError');
@@ -111,6 +126,15 @@ const classifyFetchError = (error: unknown): SessionUnavailableReason => {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
   if (isFetchFailure(error)) return 'network';
   return 'network';
+};
+
+/** Retry-After as delta-seconds or HTTP date → milliseconds; null if absent/invalid. */
+export const parseRetryAfterMs = (value: string | null, now = Date.now()): number | null => {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const date = Date.parse(trimmed);
+  return Number.isNaN(date) ? null : Math.max(0, date - now);
 };
 
 const appErrorLabelForUnavailable = (
@@ -146,7 +170,15 @@ export const fetchServerSessionStatus = async (
   }
 
   if (response.status === 404) return { status: 'not-found' };
-  if (response.status >= 500 || response.status === 429) {
+  if (response.status === 429) {
+    console.error('Server returned an error status:', response.status);
+    return {
+      status: 'unavailable',
+      reason: 'server',
+      rateLimited: { retryAfterMs: parseRetryAfterMs(response.headers.get('Retry-After')) },
+    };
+  }
+  if (response.status >= 500) {
     console.error('Server returned an error status:', response.status);
     return { status: 'unavailable', reason: 'server' };
   }

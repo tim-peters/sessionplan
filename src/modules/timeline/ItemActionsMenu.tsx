@@ -9,11 +9,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/primitives/dropdown-menu';
+import type { ItemConversionKind, ItemConversionOption } from '@/lib/item-conversions';
+import { CONVERSION_ICONS, conversionLabelKey } from './conversionDisplay';
 
 interface ItemActionsMenuProps {
   onEditDetails: () => void;
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
+  /** Conversions of the item; a blocked one is shown disabled with its reason. */
+  conversions?: ItemConversionOption[];
+  onConvert?: (kind: ItemConversionKind) => void;
   onDelete: () => void;
   className?: string;
 }
@@ -26,6 +31,8 @@ export const ItemActionsMenu = ({
   onEditDetails,
   onDuplicate,
   onSaveToLibrary,
+  conversions = [],
+  onConvert,
   onDelete,
   className,
 }: ItemActionsMenuProps) => {
@@ -57,6 +64,25 @@ export const ItemActionsMenu = ({
           <Library className="h-4 w-4 mr-2" />
           {t('actions.saveToLibrary')}
         </DropdownMenuItem>
+        {onConvert && conversions.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            {conversions.map(({ kind, from, blockedBy }) => {
+              const Icon = CONVERSION_ICONS[kind];
+              return (
+                <DropdownMenuItem key={kind} disabled={!!blockedBy} onClick={stop(() => onConvert(kind))} className="items-start">
+                  <Icon className="h-4 w-4 mr-2 mt-0.5 shrink-0" />
+                  <span className="flex flex-col">
+                    {t(`actions.convert.${conversionLabelKey({ kind, from })}`)}
+                    {blockedBy && (
+                      <span className="text-xs text-muted-foreground">{t(`actions.convertBlocked.${blockedBy}`)}</span>
+                    )}
+                  </span>
+                </DropdownMenuItem>
+              );
+            })}
+          </>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={stop(onDelete)}

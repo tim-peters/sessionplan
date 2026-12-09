@@ -6,7 +6,6 @@ import { vi } from 'vitest';
 import { ReactNode } from 'react';
 import { render, RenderOptions } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HelmetProvider } from 'react-helmet-async';
 import { LibraryProvider } from '@/contexts/LibraryContext';
 import {
@@ -180,24 +179,19 @@ export const renderWithProviders = (
   ui: ReactNode,
   { initialEntries, path, withLibrary = true, ...options }: WrapperOptions = {}
 ) => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const entry = path ?? initialEntries?.[0] ?? '/';
   const router = initialEntries ?? [entry];
 
   const Wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <HelmetProvider>
-        {withLibrary ? (
-          <LibraryProvider>
-            <MemoryRouter initialEntries={router}>{children}</MemoryRouter>
-          </LibraryProvider>
-        ) : (
+    <HelmetProvider>
+      {withLibrary ? (
+        <LibraryProvider>
           <MemoryRouter initialEntries={router}>{children}</MemoryRouter>
-        )}
-      </HelmetProvider>
-    </QueryClientProvider>
+        </LibraryProvider>
+      ) : (
+        <MemoryRouter initialEntries={router}>{children}</MemoryRouter>
+      )}
+    </HelmetProvider>
   );
 
   return render(ui, { wrapper: Wrapper, ...options });

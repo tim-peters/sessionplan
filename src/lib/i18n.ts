@@ -12,7 +12,6 @@
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import HttpBackend from 'i18next-http-backend';
-
 export type Locale = 'de' | 'en';
 
 export const LOCALES: Locale[] = ['de', 'en'];
@@ -58,6 +57,23 @@ export function getContentDataPath(
   return locale === 'en' ? `${base}en/` : base;
 }
 
+const reportedMissingKeys = new Set<string>();
+
+/**
+ * Reports a key that resolved in no language (the UI shows the raw key).
+ * i18next only calls this after the fallback language missed too, so a key
+ * that exists in DE but not EN is not reported. Keys are code constants, never
+ * user content; each one is reported once per page load.
+ */
+export const handleMissingTranslation = (namespace: string, key: string, lng?: string): void => {
+  const locale = lng ?? i18next.language;
+  // Before (or after a failed) bundle load every key looks missing.
+  if (!locale || !i18next.hasResourceBundle(locale, namespace)) return;
+  const id = `${locale}:${namespace}:${key}`;
+  if (reportedMissingKeys.has(id)) return;
+  reportedMissingKeys.add(id);
+};
+
 i18next
   .use(HttpBackend)
   .use(initReactI18next)
@@ -68,7 +84,16 @@ i18next
     ns: ['common'],
     backend: {
       loadPath: '/locales/{{lng}}/{{ns}}.json',
+      // Build number ties the translation file to the JS bundle that asks
+      // for it, so a cached common.json from an older deploy is never paired
+      // with newer code. The service worker ignores `v` (see vite.config.ts).
+      queryStringParams: { v: String(__APP_BUILD__) },
     },
+    saveMissing: true,
+    // One report per key instead of one per plural suffix.
+    saveMissingPlurals: false,
+    missingKeyHandler: (_lngs, namespace, key, _fallback, _update, options) =>
+      handleMissingTranslation(namespace, key, typeof options?.lng === 'string' ? options.lng : undefined),
     interpolation: {
       escapeValue: false, // React already escapes
     },

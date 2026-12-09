@@ -15,13 +15,18 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
-import { HelmetProvider, HelmetData } from 'react-helmet-async';
+import { HelmetProvider } from 'react-helmet-async';
+import type { ComponentProps } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { DocumentMeta } from '@/hooks/useDocumentMeta';
 import { META_CONFIG, getCanonicalUrl } from '@/lib/metaConfig';
 import { createSymmetricAlternates } from '@/lib/localeUtils';
 import { Locale } from '@/lib/i18n';
-import { ErrorBoundary } from '@/components/states/ErrorBoundary';
+import { ErrorBoundary, NotFoundPage } from '@/components/states/ErrorBoundary';
+import { LocaleProvider } from '@/contexts/LocaleContext';
+
+/** The `context` object HelmetProvider fills during rendering. */
+type HelmetContext = NonNullable<ComponentProps<typeof HelmetProvider>['context']>;
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -38,12 +43,15 @@ vi.mock('react-i18next', () => ({
   withTranslation: () => (Component: React.ComponentType) => Component,
 }));
 
-// The error pages render <PageFooter>, which pulls in useLanguageSwitcher →
+// The error pages render <SiteHeaderBar> and <PageFooter>, which pulls in useLanguageSwitcher →
 // useLocale (requires <LocaleProvider>) plus theme/language widgets. The SEO
 // assertions only care about the head tags and the error marker, so stub the
 // footer out instead of dragging the whole provider tree into the test.
 vi.mock('@/components/layout/PageFooter', () => ({
   PageFooter: () => null,
+}));
+vi.mock('@/components/layout/SiteHeaderBar', () => ({
+  SiteHeaderBar: () => null,
 }));
 
 const flushHelmet = () =>
@@ -66,7 +74,7 @@ interface ParsedHead {
   ogLocale: string | null;
 }
 
-const parseHelmet = (_helmetContext: HelmetData): ParsedHead => {
+const parseHelmet = (_helmetContext: HelmetContext): ParsedHead => {
   // In jsdom, react-helmet-async applies side effects to document.head (since
   // canUseDOM is true). Read the tags directly from there. This is the same
   // way the browser would see them, so it matches production behaviour exactly.
@@ -101,7 +109,7 @@ const parseHelmet = (_helmetContext: HelmetData): ParsedHead => {
 const renderDocumentMeta = async (
   props: Parameters<typeof DocumentMeta>[0],
 ): Promise<ParsedHead> => {
-  const helmetContext: HelmetData = {} as HelmetData;
+  const helmetContext: HelmetContext = {};
   render(
     <HelmetProvider context={helmetContext}>
       <DocumentMeta {...props} />
@@ -539,11 +547,13 @@ describe('SEO: error pages are never indexable', () => {
     // requires a router context to be present.
     const { useRouteError } = await import('react-router-dom');
     (useRouteError as Mock).mockReturnValue(error);
-    const helmetContext: HelmetData = {} as HelmetData;
+    const helmetContext: HelmetContext = {};
     render(
       <HelmetProvider context={helmetContext}>
         <MemoryRouter>
-          <ErrorBoundary />
+          <LocaleProvider>
+            <ErrorBoundary />
+          </LocaleProvider>
         </MemoryRouter>
       </HelmetProvider>,
     );
@@ -572,5 +582,22 @@ describe('SEO: error pages are never indexable', () => {
     });
     expect(head.robots).toBe('noindex,nofollow');
     expect(document.querySelector('[data-error-page="true"]')).not.toBeNull();
+  });
+
+  it('omits the data-error-page marker on the prerendered /404 route', async () => {
+    // The catch-all route is prerendered as /404; the marker would make the
+    // prerenderer refuse it.
+    render(
+      <HelmetProvider context={{}}>
+        <MemoryRouter>
+          <LocaleProvider>
+            <NotFoundPage blocksPrerender={false} />
+          </LocaleProvider>
+        </MemoryRouter>
+      </HelmetProvider>,
+    );
+    await flushHelmet();
+    expect(document.querySelector('[data-error-page]')).toBeNull();
+    expect(document.querySelector('h1')).not.toBeNull();
   });
 });

@@ -19,6 +19,13 @@ import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { WorkshopDescription } from '@/modules/timeline/WorkshopDescription';
 
+vi.mock('react-i18next', async () => {
+  const { default: de } = await import('../../public/locales/de/common.json');
+  const t = (key: string) =>
+    key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], de) ?? key;
+  return { useTranslation: () => ({ t }) };
+});
+
 /** Flush rAF (initialCaretPoint caret placement) + setTimeout(0)
  *  (deferred selection-state reads) scheduled outside event handlers. */
 const flushTimers = async () => {

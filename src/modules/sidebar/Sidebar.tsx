@@ -4,9 +4,12 @@ import { BlockType, WorkshopItem, Person } from '@/types/workshop';
 import {
   deleteBlockFromLibrary,
   deleteTemplate,
+  restoreBlockToLibrary,
+  restoreTemplate,
   WorkshopTemplate,
   BlockTemplate,
 } from '@/lib/workshopStorage';
+import { showUndoToast } from '@/hooks/useUndoToast';
 import { useLibrary } from '@/contexts/LibraryContext';
 import { useSidebarSections } from '@/hooks/useSidebarSections';
 import { useLanguageSwitcher } from '@/hooks/useLanguageSwitcher';
@@ -20,7 +23,10 @@ import { CollapsedView } from './CollapsedView';
 import { SettingsPanel } from './SettingsPanel';
 import { SidebarBottomBar, SidebarLogo, MobileCloseButton } from './SidebarBottomBar';
 import { SidebarDialogs } from './SidebarDialogs';
-import { AiImportHelpDialog } from './AiImportHelpDialog';
+import { createModuleLoader, useLoadedModule } from '@/lib/lazy-module';
+
+// The AI import help (three import paths plus Radix Tabs) loads when first opened.
+const aiImportHelpDialogLoader = createModuleLoader(() => import('./AiImportHelpDialog'));
 
 interface SidebarProps {
   blockTypes: BlockType[];
@@ -109,7 +115,7 @@ export const Sidebar = ({
   });
 
   const { locale, getTargetUrl } = useLanguageSwitcher();
-  const { t: _t } = useTranslation('common');
+  const { t } = useTranslation('common');
 
   const isLg = useIsLg();
   const collapsed = isCollapsed && isLg;
@@ -121,11 +127,9 @@ export const Sidebar = ({
   const [showClearAllDialog, setShowClearAllDialog] = useState(false);
   const [editingBlockTypeId, setEditingBlockTypeId] = useState<string | null>(null);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<
-    { kind: 'blockType' | 'person'; id: string; name: string } | null
-  >(null);
   const [pendingTemplate, setPendingTemplate] = useState<WorkshopTemplate | null>(null);
   const [showAiHelp, setShowAiHelp] = useState(false);
+  const AiImportHelpDialog = useLoadedModule(aiImportHelpDialogLoader, showAiHelp)?.AiImportHelpDialog;
 
   const settingsRef = useRef<HTMLDivElement>(null);
 
@@ -173,32 +177,48 @@ export const Sidebar = ({
     [onUpdatePerson],
   );
 
-  const handleConfirmDelete = useCallback(() => {
-    if (!pendingDelete) return;
-    if (pendingDelete.kind === 'blockType') {
-      onDeleteBlockType(pendingDelete.id);
+  // Deleting asks no confirmation: the planner offers Undo instead.
+  const handleDeleteBlockType = useCallback(
+    (id: string) => {
+      onDeleteBlockType(id);
       setEditingBlockTypeId(null);
-    } else {
-      onDeletePerson(pendingDelete.id);
-      setEditingPersonId(null);
-    }
-    setPendingDelete(null);
-  }, [pendingDelete, onDeleteBlockType, onDeletePerson]);
+    },
+    [onDeleteBlockType],
+  );
 
+  const handleDeletePerson = useCallback(
+    (id: string) => {
+      onDeletePerson(id);
+      setEditingPersonId(null);
+    },
+    [onDeletePerson],
+  );
+
+  // Library and templates live outside the plan's history: their Undo puts the entry back itself.
   const handleDeleteLibraryItem = useCallback(
     async (id: string) => {
-      await deleteBlockFromLibrary(id);
+      const deleted = await deleteBlockFromLibrary(id);
       refreshBlocks();
+      if (!deleted) return;
+      showUndoToast(t('actions.deleted.libraryBlock'), t('actions.undo'), async () => {
+        await restoreBlockToLibrary(deleted);
+        refreshBlocks();
+      });
     },
-    [refreshBlocks],
+    [refreshBlocks, t],
   );
 
   const handleDeleteTemplate = useCallback(
     async (id: string) => {
-      await deleteTemplate(id);
+      const deleted = await deleteTemplate(id);
       refreshTemplates();
+      if (!deleted) return;
+      showUndoToast(t('actions.deleted.template'), t('actions.undo'), async () => {
+        await restoreTemplate(deleted);
+        refreshTemplates();
+      });
     },
-    [refreshTemplates],
+    [refreshTemplates, t],
   );
 
   const handleConfirmLoadTemplate = useCallback(() => {
@@ -250,7 +270,7 @@ export const Sidebar = ({
 
         <div
           className={cn(
-            collapsed ? 'min-h-0 overflow-y-auto scrollbar-thin flex flex-col' : 'flex-1 overflow-y-auto scrollbar-thin flex flex-col',
+            collapsed ? 'min-h-0 overflow-y-auto scrollbar-thin flex flex-col' : 'flex-1 overflow-y-auto scrollbar-thin flex flex-col pt-3 pb-2',
             'relative',
           )}
           data-nosnippet="true"
@@ -282,9 +302,7 @@ export const Sidebar = ({
                   setEditingBlockTypeId((curr) => (curr === id ? null : id))
                 }
                 onUpdateBlockType={handleSaveBlockType}
-                onRequestDeleteBlockType={(id, name) =>
-                  setPendingDelete({ kind: 'blockType', id, name })
-                }
+                onDeleteBlockType={handleDeleteBlockType}
                 showNewTypeForm={showNewTypeForm}
                 newTypeColor={newTypeColor}
                 onShowNewTypeForm={() => setShowNewTypeForm(true)}
@@ -304,9 +322,7 @@ export const Sidebar = ({
                   setEditingPersonId((curr) => (curr === id ? null : id))
                 }
                 onUpdatePerson={handleSavePerson}
-                onRequestDeletePerson={(id, name) =>
-                  setPendingDelete({ kind: 'person', id, name })
-                }
+                onDeletePerson={handleDeletePerson}
                 showNewPersonForm={showNewPersonForm}
                 newPersonColor={newPersonColor}
                 onShowNewPersonForm={() => setShowNewPersonForm(true)}
@@ -360,7 +376,6 @@ export const Sidebar = ({
               onOpenKeyboardShortcuts={onOpenKeyboardShortcuts}
               onOpenAiHelp={() => setShowAiHelp(true)}
               onClearAll={() => setShowClearAllDialog(true)}
-              panelRef={settingsRef}
             />
           )}
           <SidebarBottomBar
@@ -380,19 +395,18 @@ export const Sidebar = ({
           onClearAll?.();
           setShowClearAllDialog(false);
         }}
-        pendingDelete={pendingDelete}
-        onClearPendingDelete={() => setPendingDelete(null)}
-        onConfirmDelete={handleConfirmDelete}
         pendingTemplate={pendingTemplate}
         onClearPendingTemplate={() => setPendingTemplate(null)}
         onConfirmLoadTemplate={handleConfirmLoadTemplate}
       />
-      <AiImportHelpDialog
-        open={showAiHelp}
-        onOpenChange={setShowAiHelp}
-        onImportText={onImportText}
-        onImportFile={onImport}
-      />
+      {AiImportHelpDialog && (
+        <AiImportHelpDialog
+          open={showAiHelp}
+          onOpenChange={setShowAiHelp}
+          onImportText={onImportText}
+          onImportFile={onImport}
+        />
+      )}
     </>
   );
 };

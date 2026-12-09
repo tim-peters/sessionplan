@@ -22,6 +22,8 @@ interface SharePopoverContentProps {
   onAllowEditingChange: (checked: boolean) => void;
   wasCopiedSnapshot?: boolean;
   onCopySnapshotLink?: () => void;
+  /** "Stand: …" label shown beside the Snapshot-link heading. */
+  snapshotStand?: string;
 }
 
 export const SharePopoverContent = ({
@@ -39,6 +41,7 @@ export const SharePopoverContent = ({
   onAllowEditingChange,
   wasCopiedSnapshot,
   onCopySnapshotLink,
+  snapshotStand,
 }: SharePopoverContentProps) => {
   const { t } = useTranslation('common');
   const copyAsEditor = canEditServerSession && (isLegacyServerSession || allowEditing);
@@ -52,7 +55,10 @@ export const SharePopoverContent = ({
       {/* Snapshot link (URL-hash based) */}
       {!serverKey && (
         <div className="space-y-2">
-          <p className="text-sm font-medium">{t('planner.urlLinkLabel')}</p>
+          <p className="text-sm font-medium">
+            {t('planner.urlLinkLabel')}
+            {snapshotStand && <span className="ml-2 text-xs font-normal text-muted-foreground">{snapshotStand}</span>}
+          </p>
           <p className="text-xs text-muted-foreground">{t('planner.urlLinkDescription')}</p>
           <CopyButton
             copied={wasCopied ?? false}
@@ -62,9 +68,12 @@ export const SharePopoverContent = ({
           />
           <Separator className="!my-5 sm:!my-2"  />
           <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="server-mode-toggle" className="text-sm font-medium">
-              {t('planner.permanentLink')}*
-            </Label>
+            <div className="space-y-0.5">
+              <Label htmlFor="server-mode-toggle" className="text-sm font-medium">
+                {t('planner.permanentLink')}*
+              </Label>
+              <p className="text-xs text-muted-foreground">{t('planner.permanentLinkTip')}</p>
+            </div>
             {isEnablingServerMode ? (
               <p className="text-xs text-muted-foreground flex items-center gap-1">
                 <Loader2 className="h-3 w-3 animate-spin" />

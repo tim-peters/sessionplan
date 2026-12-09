@@ -55,7 +55,7 @@ describe('createBlockOfType', () => {
 
 describe('createItemFromLibrary', () => {
   const breakout = makeBreakout(
-    [makeBlock({ id: 'lane-child', laneIndex: 1 })],
+    [makeBlock({ id: 'lane-child', laneIndex: 1, personIds: ['person'] })],
     {
       id: 'entry',
       lanes: 4,
@@ -63,6 +63,7 @@ describe('createItemFromLibrary', () => {
       durationLocked: true,
       duration: 45,
       personIds: ['person'],
+      lanePersons: { 0: ['person'] },
       laneIndex: 2,
     },
   );
@@ -74,9 +75,16 @@ describe('createItemFromLibrary', () => {
       sameInAllBreakouts: true,
       durationLocked: true,
       duration: 45,
-      personIds: ['person'],
     });
     expect(createItemFromLibrary(breakout).children?.[0].laneIndex).toBe(1);
+  });
+
+  it('drops person assignments, which belong to the plan the entry was saved from', () => {
+    const item = createItemFromLibrary(breakout);
+
+    expect(item).not.toHaveProperty('personIds');
+    expect(item).not.toHaveProperty('lanePersons');
+    expect(item.children?.[0]).not.toHaveProperty('personIds');
   });
 
   it('leaves the ID and the room to the place it is added to', () => {

@@ -9,10 +9,14 @@ import { SeoSection } from '@/components/landingcontent/SeoSection';
 import { LandingPageContent } from '@/types/landingPage';
 import { SessionHistoryEntry } from '@/types/sessionHistory';
 import { getSessionHistory } from '@/lib/workshopLocalStorage';
-import { SessionHistoryList } from '@/components/sections/SessionHistoryList';
+import { createModuleLoader, useLoadedModule } from '@/lib/lazy-module';
 import { SocialProofBadge } from '@/components/atoms/SocialProofBadge';
 import { DropZone } from '@/modules/timeline/DropZone';
 import { parseFormatting } from '@/lib/textFormatting';
+
+// Only returning visitors have a session history; first-time visitors (the
+// majority) see the preview image and never need the list.
+const sessionHistoryListLoader = createModuleLoader(() => import('@/components/sections/SessionHistoryList'));
 
 interface EmptyStateHeroProps {
   onAddBlock: () => void;
@@ -44,6 +48,8 @@ export const EmptyStateHero = ({ onAddBlock, landingPageContent, onReopenSession
   useEffect(() => {
     setHasSessions(getSessionHistory().length > 0);
   }, []);
+  const showSessions = hasSessions && !!onReopenSession;
+  const SessionHistoryList = useLoadedModule(sessionHistoryListLoader, showSessions)?.SessionHistoryList;
 
   const { resolvedTheme } = useTheme();
   const [previewSrc, setPreviewSrc] = useState(
@@ -78,24 +84,27 @@ export const EmptyStateHero = ({ onAddBlock, landingPageContent, onReopenSession
               </>
             )}
           </p>
-          <Button onClick={onAddBlock} className="gap-2 mt-4 mr-4" size="lg">
-            <Plus className="h-4 w-4" />
-            {ctaText}
-          </Button>
-          {exampleSlug && (
-            <>
-            <Button variant="secondary" size="lg" className={`mt-2${hasSessions ? ' hidden lg:inline-flex' : ''}`} asChild>
-              <Link to={`/${exampleSlug}`}>{t('emptyState.openExample')}</Link>
+          <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
+            <Button onClick={onAddBlock} className="gap-2 px-4 sm:px-8" size="lg">
+              <Plus className="h-4 w-4" />
+              {ctaText}
             </Button>
-            </>
-          )}
+            {exampleSlug && (
+              <Button variant="secondary" size="lg" className="px-4 sm:px-8" asChild>
+                <Link to={`/${exampleSlug}`}>{t('emptyState.openExample')}</Link>
+              </Button>
+            )}
+          </div>
           {landingPageContent?.siteStats && (
             <SocialProofBadge stats={landingPageContent.siteStats} className="mt-5" />
           )}
         </div>
         <div className="w-full flex-1 max-w-md overflow-hidden">
-          {hasSessions && onReopenSession ? (
-            <SessionHistoryList onReopenSession={onReopenSession} onEmpty={() => setHasSessions(false)} />
+          {showSessions ? (
+            // Empty while the list loads, so the preview image doesn't flash.
+            SessionHistoryList && onReopenSession && (
+              <SessionHistoryList onReopenSession={onReopenSession} onEmpty={() => setHasSessions(false)} />
+            )
           ) : (
             <img
             src={previewSrc}

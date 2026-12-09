@@ -1,17 +1,24 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { useCallback, useMemo, useEffect } from 'react';
+import { SortableContext } from '@dnd-kit/sortable';
+import { useSortingStrategy } from '@/hooks/useDragDropContext';
 import type { BlockType, Person, WorkshopItem } from '@/types/workshop';
 import type { DropIndicator } from '@/types/dnd';
 import type { PlayState } from '@/lib/playModeUtils';
 import type { TimelineItemHandlers } from '@/lib/timelineItemProps';
-import { findItemById } from '@/lib/workshopUtils';
+import type { ItemConversionKind, ItemConversionSource } from '@/lib/item-conversions';
+import { findItemAndParent, findItemById } from '@/lib/workshopUtils';
+import { getItemConversions } from '@/lib/item-conversions';
 import { cn } from '@/lib/utils';
 import { useTimelineItemActions } from '@/hooks/useTimelineItemActions';
-import { BlockEditDialog } from './BlockEditDialog';
+import { createModuleLoader, prefetchWhenIdle, useLoadedModule } from '@/lib/lazy-module';
 import { DropZone } from './DropZone';
 import { TimelineFooter } from './TimelineFooter';
 import { TimelineItemRow } from './TimelineItemRow';
 import { WorkshopDescription } from './WorkshopDescription';
+
+// The edit dialog (with Radix Select, its only user) is not needed for the
+// first paint: it is warmed in idle time and loaded at the latest on first edit.
+const blockEditDialogLoader = createModuleLoader(() => import('./BlockEditDialog'));
 
 interface TimelineProps {
   items: WorkshopItem[];
@@ -24,8 +31,11 @@ interface TimelineProps {
   targetDuration?: number;
   durationLocked?: boolean;
   onUpdateItem: (id: string, updates: Partial<WorkshopItem>) => void;
+  onAddPerson?: (person: Omit<Person, 'id'>) => string;
   onDeleteItem: (id: string) => void;
-  onAddItem: (item: Omit<WorkshopItem, 'id'>, parentId?: string) => void;
+  onRemoveBreakoutRoom: (breakoutId: string, laneIndex: number) => void;
+  onConvertItem: (id: string, kind: ItemConversionKind, source: ItemConversionSource) => void;
+  onAddItem: (item: Omit<WorkshopItem, 'id'>, parentId?: string, position?: 'start' | 'end') => string;
   onInsertItemAfter: (afterId: string, item: Omit<WorkshopItem, 'id'>) => string | null;
   onSaveToLibrary: (item: WorkshopItem) => void;
   dropIndicator?: DropIndicator | null;
@@ -35,6 +45,7 @@ interface TimelineProps {
   description?: string;
   onUpdateDescription?: (desc: string) => void;
   onAddStartTimeClick?: () => void;
+  onStartTimePick?: (time: string) => void;
   editingItem: WorkshopItem | null;
   onEditingItemChange: (item: WorkshopItem | null) => void;
   onEditFormUnsavedChange?: (hasChanges: boolean) => void;
@@ -50,7 +61,10 @@ export const Timeline = ({
   targetDuration,
   durationLocked,
   onUpdateItem,
+  onAddPerson,
   onDeleteItem,
+  onRemoveBreakoutRoom,
+  onConvertItem,
   onAddItem,
   onInsertItemAfter,
   onSaveToLibrary,
@@ -61,12 +75,12 @@ export const Timeline = ({
   description,
   onUpdateDescription,
   onAddStartTimeClick,
+  onStartTimePick,
   editingItem,
   onEditingItemChange,
   onEditFormUnsavedChange,
 }: TimelineProps) => {
-  const [editDialogFocusField, setEditDialogFocusField] = useState<'fixedStartTime' | undefined>();
-
+  const sortingStrategy = useSortingStrategy();
   // Keep editingItem in sync when server data refreshes
   useEffect(() => {
     if (!editingItem) return;
@@ -75,20 +89,23 @@ export const Timeline = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
-  const openEditDialog = useCallback((item: WorkshopItem, focusField?: 'fixedStartTime') => {
+  const openEditDialog = useCallback((item: WorkshopItem) => {
     onOpenDialog?.();
-    setEditDialogFocusField(focusField);
     onEditingItemChange(item);
   }, [onOpenDialog, onEditingItemChange]);
 
   // Only top-level IDs: nested items have sortable contexts of their own.
   const topLevelItemIds = useMemo(() => items.map((item) => item.id), [items]);
 
+  const BlockEditDialog = useLoadedModule(blockEditDialogLoader, !!editingItem)?.BlockEditDialog;
+  useEffect(() => prefetchWhenIdle(blockEditDialogLoader.load), []);
+
   const {
     handleAddBlock,
     handleAddGroup,
     handleAddBreakout,
     handleCreateBelow,
+    handleCreateInside,
     handleDeleteAndFocusPrev,
     handleAddChildBlock,
     handleAddChildBreakout,
@@ -103,9 +120,12 @@ export const Timeline = ({
     onDuplicate: handleDuplicate,
     onSaveToLibrary,
     openEditDialog,
+    onConvertItem: (id, kind) => onConvertItem(id, kind, 'menu'),
+    onRemoveBreakoutRoom,
     onAddChildBlock: handleAddChildBlock,
     onAddChildBreakout: handleAddChildBreakout,
     onCreateBelow: handleCreateBelow,
+    onCreateInside: handleCreateInside,
     onDeleteAndFocusPrev: handleDeleteAndFocusPrev,
   };
 
@@ -118,12 +138,13 @@ export const Timeline = ({
             date={date}
             startTime={startTime}
             onAddStartTimeClick={onAddStartTimeClick}
+            onStartTimePick={onStartTimePick}
             showFullText={showFullPreviewText}
             onUpdate={onUpdateDescription}
           />
         </div>
       )}
-      <SortableContext items={topLevelItemIds} strategy={verticalListSortingStrategy}>
+      <SortableContext items={topLevelItemIds} strategy={sortingStrategy}>
         <div className={cn("space-y-3", items.length > 0 ? "-mt-10   print:mt-0" : "mt-0")}>
           <DropZone id="drop-zone-top" position="top" />
 
@@ -155,12 +176,12 @@ export const Timeline = ({
         </div>
       </SortableContext>
 
-      <BlockEditDialog
+      {BlockEditDialog && <BlockEditDialog
         item={editingItem}
-        focusField={editDialogFocusField}
         onUnsavedChangesChange={onEditFormUnsavedChange}
         blockTypes={blockTypes}
         persons={persons}
+        onAddPerson={onAddPerson}
         onClose={() => onEditingItemChange(null)}
         onAutoSave={(updates) => {
           if (editingItem) {
@@ -179,7 +200,15 @@ export const Timeline = ({
             onEditingItemChange(null);
           }
         }}
-      />
+        conversions={editingItem
+          ? getItemConversions(editingItem, findItemAndParent(items, editingItem.id).parentId !== null)
+          : []}
+        onConvert={(kind, pendingUpdates) => {
+          if (!editingItem) return;
+          if (pendingUpdates) onUpdateItem(editingItem.id, pendingUpdates);
+          onConvertItem(editingItem.id, kind, 'dialog');
+        }}
+      />}
     </main>
   );
 };

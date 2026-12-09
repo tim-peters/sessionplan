@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { useAltShortcutHints } from '@/hooks/useAltShortcutHints';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useKeyboardShortcutsEnabled } from '@/hooks/useKeyboardShortcutsEnabled';
-import { focusSessionElement, focusSessionInput } from '@/lib/domUtils';
+import { focusLastBlockTitleInput, focusSessionElement, focusSessionInput, scrollToLastBlock } from '@/lib/domUtils';
 import { createNewBlock, createNewBreakout, createNewGroup } from '@/lib/workshopUtils';
 import { MAX_DAYS, type BlockType, type WorkshopItem } from '@/types/workshop';
 
@@ -71,6 +71,13 @@ export const usePlannerShortcuts = ({
     addItem(createNewBlock(t));
   }, [addItem, t]);
 
+  // Enter: like N, then straight into the new block's title so Enter keeps chaining.
+  const appendBlock = useCallback(() => {
+    addBlock();
+    focusLastBlockTitleInput();
+    scrollToLastBlock();
+  }, [addBlock]);
+
   const addGroup = useCallback(() => {
     addItem(createNewGroup(t));
   }, [addItem, t]);
@@ -101,6 +108,7 @@ export const usePlannerShortcuts = ({
   useKeyboardShortcuts({
     blockTypes,
     onAddBlock: addBlock,
+    onAppendBlock: appendBlock,
     onAddGroup: addGroup,
     onAddBreakout: addBreakout,
     onAddBlockOfType: addBlockOfType,

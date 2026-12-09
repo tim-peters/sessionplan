@@ -19,7 +19,7 @@ interface BlockTypesPanelProps {
   editingBlockTypeId: string | null;
   onStartEditBlockType: (id: string) => void;
   onUpdateBlockType: (id: string, name: string, color: string) => void;
-  onRequestDeleteBlockType: (id: string, name: string) => void;
+  onDeleteBlockType: (id: string) => void;
   showNewTypeForm: boolean;
   newTypeColor: string;
   onShowNewTypeForm: () => void;
@@ -37,7 +37,7 @@ export const BlockTypesPanel = ({
   editingBlockTypeId,
   onStartEditBlockType,
   onUpdateBlockType,
-  onRequestDeleteBlockType,
+  onDeleteBlockType,
   showNewTypeForm,
   newTypeColor,
   onShowNewTypeForm,
@@ -63,12 +63,13 @@ export const BlockTypesPanel = ({
                 initialName={getBlockTypeName(type, t)}
                 initialColor={type.color}
                 namePlaceholder={t('sidebar.addType')}
+                label={t('sidebar.editType')}
                 // An unchanged name keeps the stored one, so translations never get persisted.
                 onSave={(name, color) =>
                   onUpdateBlockType(type.id, name === getBlockTypeName(type, t) ? type.name : name, color)
                 }
                 onCancel={() => onStartEditBlockType(type.id)}
-                onDelete={() => onRequestDeleteBlockType(type.id, type.name)}
+                onDelete={() => onDeleteBlockType(type.id)}
               />
             ) : (
               <DraggableBlockType
@@ -86,6 +87,7 @@ export const BlockTypesPanel = ({
               initialName=""
               initialColor={newTypeColor}
               namePlaceholder={t('sidebar.addType')}
+              label={t('sidebar.addType')}
               onSave={(name, color) => onAddBlockType(name, color)}
               onCancel={onHideNewTypeForm}
             />

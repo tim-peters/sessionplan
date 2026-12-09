@@ -8,6 +8,7 @@ import { Button } from '@/components/primitives/button';
 import { EditableFieldPencil } from '@/components/atoms/EditableFieldPencil';
 import { DayControls } from '@/modules/planner/DayControls';
 import { cn } from '@/lib/utils';
+import { blurOnEnter } from '@/lib/domUtils';
 import { useShortcutLabels } from '@/hooks/useShortcutLabels';
 
 interface WorkshopHeaderProps {
@@ -81,6 +82,7 @@ export const WorkshopHeader = ({
                 type="text"
                 value={displayTitle}
                 onChange={(e) => onUpdate({ title: e.target.value })}
+                onKeyDown={blurOnEnter}
                 className={cn(
                   'session-title-input editable-field col-start-1 row-start-1 text-lg font-semibold bg-transparent border-none min-w-0 rounded px-1 overflow-hidden whitespace-nowrap text-ellipsis',
                   // Next to the day boxes the card hugs the title instead of the input's default width.
@@ -116,12 +118,12 @@ export const WorkshopHeader = ({
             )}
             {/* Print-only credit */}
             <span className="hidden print:inline text-xs text-muted-foreground shrink-0 mt-2">
-              Erstellt mit sessionplan.de
+              {t('planner.printCredit')}
             </span>
           </div>
           {titleOnly ? (
             // The day boxes are not printed, the duration of the active day still is.
-            <span className="hidden font-medium text-foreground print:inline">{formatDuration(totalDuration)}</span>
+            <span className="hidden font-medium text-foreground print:inline">{formatDuration(totalDuration, t)}</span>
           ) : (
             <DayControls
               metadata={metadata}

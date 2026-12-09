@@ -1,5 +1,6 @@
 import { Button } from '@/components/primitives/button';
 import { CSSProperties, PointerEvent, forwardRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Bold, Italic, Link, type LucideIcon } from 'lucide-react';
 import type { FormatKind } from '@/lib/textFormatting';
 import { cn } from '@/lib/utils';
@@ -30,7 +31,7 @@ const ICON_SIZE: Record<NonNullable<FormattingToolbarProps['size']>, string> = {
 
 interface ToolEntry {
   kind: FormatKind;
-  title: string;
+  titleKey: string;
   Icon: LucideIcon;
   /** True for the link button only — disabled when there's neither a selection
    *  to wrap with `[text](url)` nor an active link to toggle off. */
@@ -43,19 +44,19 @@ interface ToolEntry {
 const TOOLS: ToolEntry[] = [
   {
     kind: 'bold',
-    title: 'Fett (Strg/Cmd+B)',
+    titleKey: 'formatting.bold',
     Icon: Bold,
     useLinkDisabled: false,
   },
   {
     kind: 'italic',
-    title: 'Kursiv (Strg/Cmd+I)',
+    titleKey: 'formatting.italic',
     Icon: Italic,
     useLinkDisabled: false,
   },
   {
     kind: 'link',
-    title: 'Link einfügen (Strg/Cmd+K)',
+    titleKey: 'formatting.link',
     Icon: Link,
     useLinkDisabled: true,
   },
@@ -77,6 +78,7 @@ export const FormattingToolbar = forwardRef<HTMLDivElement, FormattingToolbarPro
     },
     ref,
   ) => {
+    const { t } = useTranslation('common');
     const iconClass = ICON_SIZE[size];
     const buttonClass =
       'p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent';
@@ -106,14 +108,14 @@ export const FormattingToolbar = forwardRef<HTMLDivElement, FormattingToolbarPro
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
       >
-        {TOOLS.map(({ kind, title, Icon, useLinkDisabled }) => {
+        {TOOLS.map(({ kind, titleKey, Icon, useLinkDisabled }) => {
           const buttonActive = isActive(kind);
           const disabled = useLinkDisabled && linkDisabled;
           return (
             <Button variant="plain" size="none"
               key={kind}
               type="button"
-              title={title}
+              title={t(titleKey)}
               aria-pressed={buttonActive}
               onClick={(e) => {
                 e.stopPropagation();

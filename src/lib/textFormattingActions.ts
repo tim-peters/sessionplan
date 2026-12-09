@@ -159,7 +159,7 @@ export const insertLink = (
 };
 
 /** Prompts the user for a URL to use when inserting a link. */
-export const promptForLink = (): string | null => window.prompt('URL eingeben:', 'https://');
+export const promptForLink = (message: string): string | null => window.prompt(message, 'https://');
 
 /**
  * Removes the syntax around `region`, leaving only the raw content text.

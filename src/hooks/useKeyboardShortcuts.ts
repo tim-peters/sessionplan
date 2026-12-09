@@ -2,7 +2,8 @@
  * useKeyboardShortcuts — Global keyboard shortcuts for the planner.
  *
  * Role: Binds window-level keydown handlers for major planner actions
- *       (add block / group / breakout, block types 1-9, play mode,
+ *       (add block / group / breakout, Enter appends a block and opens its
+ *       title, block types 1-9, play mode,
  *       session close, focus session title/description, open date/start-time/
  *       share popovers, switch to day 1-9, add a day). Skips when focus is inside an editable element
  *       (input, textarea, contenteditable) so text editing is never
@@ -19,6 +20,8 @@ import { isEditableTarget, isRadixOverlayOpen } from '@/lib/keyboard-shortcuts';
 export interface KeyboardShortcutsOptions {
   blockTypes: BlockType[];
   onAddBlock: () => void;
+  /** Enter outside a field: a block at the end of the timeline, title focused. */
+  onAppendBlock: () => void;
   onAddGroup: () => void;
   onAddBreakout: () => void;
   onAddBlockOfType: (blockTypeId: string) => void;
@@ -43,6 +46,10 @@ export interface KeyboardShortcutsOptions {
   enabled?: boolean;
 }
 
+/** Controls that Space and Enter activate themselves. */
+const INTERACTIVE_SELECTOR =
+  'button, a[href], [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="slider"]';
+
 /** The letter of an Alt chord. Option on a Mac turns N into a dead key or a
  *  symbol, so that falls back to the physical key. */
 const getAltChordKey = (event: KeyboardEvent, key: string): string =>
@@ -51,6 +58,7 @@ const getAltChordKey = (event: KeyboardEvent, key: string): string =>
 export const useKeyboardShortcuts = ({
   blockTypes,
   onAddBlock,
+  onAppendBlock,
   onAddGroup,
   onAddBreakout,
   onAddBlockOfType,
@@ -160,6 +168,14 @@ export const useKeyboardShortcuts = ({
       }
 
       // Bare keys (no modifiers).
+      if (event.key === 'Enter' && !isAltChord) {
+        // Enter activates the focused control; held down it would add a block per repeat.
+        if (event.repeat || event.isComposing) return;
+        if (event.target instanceof Element && event.target.closest(INTERACTIVE_SELECTOR)) return;
+        event.preventDefault();
+        onAppendBlock();
+        return;
+      }
       const bareKey = isAltChord ? getAltChordKey(event, key) : key;
       if (bareKey === 'n') {
         event.preventDefault();
@@ -180,9 +196,7 @@ export const useKeyboardShortcuts = ({
         // Space activates the focused control (or scrolls a focused link).
         // It must not toggle Live Mode while selecting a color, clicking a
         // button, or operating a keyboard drag handle.
-        if (event.target instanceof Element && event.target.closest(
-          'button, a[href], [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="slider"]',
-        )) return;
+        if (event.target instanceof Element && event.target.closest(INTERACTIVE_SELECTOR)) return;
         event.preventDefault();
         onTogglePlayMode();
         return;
@@ -217,6 +231,7 @@ export const useKeyboardShortcuts = ({
     enabled,
     blockTypes,
     onAddBlock,
+    onAppendBlock,
     onAddGroup,
     onAddBreakout,
     onAddBlockOfType,

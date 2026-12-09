@@ -1,15 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { CalendarRange, EyeOff, Link, Link2Off, ScrollText, SquareChartGantt, Trash2 } from 'lucide-react';
+import { CalendarRange, EyeOff, Trash2 } from 'lucide-react';
 import { SessionHistoryEntry } from '@/types/sessionHistory';
-import { getSessionHistory, removeSessionFromHistory, upsertSessionToHistory } from '@/lib/workshopLocalStorage';
+import {
+  getHistoryStatusBackoffUntil,
+  getSessionHistory,
+  removeSessionFromHistory,
+  setHistoryStatusBackoffUntil,
+  upsertSessionToHistory,
+} from '@/lib/workshopLocalStorage';
 import { deleteServerSession, fetchServerSessionStatus, getServerSessionAccess, isLegacyServerKey } from '@/lib/workshopServer';
+import { mapWithConcurrency } from '@/lib/concurrency-limit';
+import { canDeleteSessionHistoryKind, getSessionHistoryKind } from '@/lib/session-history-kind';
+import { SessionKindIcon } from '@/components/atoms/SessionKindIcon';
 import { getLocaleRoot } from '@/lib/localeUtils';
 import { useLocale } from '@/contexts/LocaleContext';
 import { getPlanStats } from '@/lib/workshop-days';
 import { Button } from '@/components/primitives/button';
-import { RECENT_INDICATOR_MS } from '@/lib/timing';
+import {
+  RECENT_INDICATOR_MS,
+  SESSION_HISTORY_RATE_LIMIT_BACKOFF_MS,
+  SESSION_HISTORY_STATUS_CONCURRENCY,
+  SESSION_HISTORY_STATUS_TTL_MS,
+} from '@/lib/timing';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,6 +55,23 @@ const formatRelativeDate = (ms: number, t: TFunction, locale: string): string =>
   return new Date(ms).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
 };
 
+/**
+ * Dynamic links whose last known server version is newer than the one this
+ * browser saw. Uses the stored status, so entries skipped by the refresh TTL
+ * keep their marker.
+ */
+const getChangedIds = (entries: readonly SessionHistoryEntry[]): ReadonlySet<string> =>
+  new Set(
+    entries
+      .filter((entry) =>
+        entry.type === 'dynamic' &&
+        entry.seenVersion !== undefined &&
+        entry.statusVersion !== undefined &&
+        entry.statusVersion > entry.seenVersion
+      )
+      .map((entry) => entry.id),
+  );
+
 // Distance from the edge (px) that still counts as "scrolled all the way".
 const SCROLL_EDGE_TOLERANCE = 8;
 
@@ -55,6 +86,8 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
   const [isScrollable, setIsScrollable] = useState(false);
   const [isScrolledToTop, setIsScrolledToTop] = useState(true);
   const [isScrolledToBottom, setIsScrolledToBottom] = useState(false);
+  // Dynamic links whose server version is newer than the one this browser saw.
+  const changedIds = useMemo(() => getChangedIds(sessions), [sessions]);
 
   const updateScrollState = useCallback(() => {
     const el = scrollRef.current;
@@ -89,11 +122,28 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
 
   useEffect(() => {
     let cancelled = false;
-    const dynamicSessions = getSessionHistory().filter((entry) => entry.type === 'dynamic' && entry.serverKey);
+    const now = Date.now();
+    // A 429 from an earlier visit pauses all history status checks.
+    if (getHistoryStatusBackoffUntil() > now) return;
+
+    const dynamicSessions = getSessionHistory().filter((entry) =>
+      entry.type === 'dynamic' &&
+      entry.serverKey &&
+      // The server already confirmed this link is gone.
+      !entry.unavailable &&
+      // An encrypted link without its key cannot be read anyway.
+      (isLegacyServerKey(entry.serverKey) || !!getServerSessionAccess(entry.serverHash).encryptionKey) &&
+      // Checked recently enough; do not ask the server again.
+      !(entry.statusCheckedAt !== undefined && now - entry.statusCheckedAt < SESSION_HISTORY_STATUS_TTL_MS)
+    );
 
     if (dynamicSessions.length === 0) return;
 
-    Promise.all(dynamicSessions.map(async (entry) => {
+    mapWithConcurrency(dynamicSessions, SESSION_HISTORY_STATUS_CONCURRENCY, async (entry, stop) => {
+      if (cancelled) {
+        stop();
+        return entry;
+      }
       const result = await fetchServerSessionStatus(entry.serverKey!, getServerSessionAccess(entry.serverHash));
 
       if (result.status === 'available') {
@@ -106,6 +156,8 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
           ...getPlanStats(result.data),
           unavailable: false,
           lastOpenedAt: entry.lastOpenedAt,
+          statusCheckedAt: Date.now(),
+          statusVersion: result.version,
         };
         // Keep the local entry's timestamps stable; this refresh is not an open action.
         upsertSessionToHistory(updatedEntry);
@@ -113,13 +165,21 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
       }
 
       if (result.status === 'not-found') {
-        const updatedEntry = { ...entry, unavailable: true };
+        const updatedEntry = { ...entry, unavailable: true, statusCheckedAt: Date.now() };
         upsertSessionToHistory(updatedEntry);
         return updatedEntry;
       }
 
+      if (result.rateLimited) {
+        // Stop sending more requests and pause until the server's window passes.
+        stop();
+        setHistoryStatusBackoffUntil(
+          Date.now() + (result.rateLimited.retryAfterMs ?? SESSION_HISTORY_RATE_LIMIT_BACKOFF_MS),
+        );
+      }
+
       return entry;
-    })).then((updatedEntries) => {
+    }).then((updatedEntries) => {
       if (cancelled) return;
       const updates = new Map(updatedEntries.map((entry) => [entry.id, entry]));
       setSessions((current) => current.map((entry) => updates.get(entry.id) ?? entry));
@@ -186,7 +246,7 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
   }
 
   return (
-    <div className="w-full" data-nosnippet="true">
+    <section className="w-full" data-nosnippet="true" aria-label={t('sessionHistory.title')}>
       <div
         ref={scrollRef}
         onScroll={updateScrollState}
@@ -201,41 +261,52 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
               ? `#data=${entry.urlHash}`
               : null;
           const canOpen = !entry.unavailable && href !== null;
+          // The dot marks changes from elsewhere and, in addition, the session
+          // worked on most recently (the list is sorted by lastOpenedAt).
+          const isChanged = changedIds.has(entry.id);
+          const isRecent = idx === 0 && Date.now() - entry.lastOpenedAt < RECENT_INDICATOR_MS;
+          const dotLabel = isChanged
+            ? t('sessionHistory.changedSinceLastOpen')
+            : isRecent
+              ? t('sessionHistory.recentlyOpened')
+              : null;
+          const kind = getSessionHistoryKind(entry);
           const content = (
             <>
-              {/* Icon */}
-              <div className="mt-1.5 ml-1 shrink-0 text-muted-foreground">
-                {entry.type === 'dynamic' ? (
-                  entry.unavailable
-                    ? <Link2Off className="h-4 w-4" aria-label={t('sessionHistory.unavailable')} />
-                    : entry.serverKey && isLegacyServerKey(entry.serverKey)
-                      ? <ScrollText className="h-4 w-4" />
-                      : <Link className="h-4 w-4" />
-                ) : (
-                  <SquareChartGantt className="h-4 w-4" />
-                )}
+              {/* Icon — the only part of the content that takes the pointer (for its tooltip). */}
+              <div className="pointer-events-auto mt-1.5 ml-1 shrink-0 text-muted-foreground">
+                <SessionKindIcon
+                  kind={kind}
+                  label={t(`sessionHistory.kind.${kind}.label`)}
+                  description={t(`sessionHistory.kind.${kind}.description`)}
+                />
               </div>
 
               {/* Content */}
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mt-1 flex-wrap">
+                <div className="flex items-center gap-2 mt-1">
                   <span className="font-medium text-sm truncate">{entry.title || t('sessionHistory.untitled')}</span>
+                  {dotLabel && !entry.unavailable && (
+                    <span
+                      className="inline-block h-2 w-2 rounded-full bg-primary shrink-0"
+                      role="img"
+                      aria-label={dotLabel}
+                      title={dotLabel}
+                    />
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-muted-foreground">
                   {(entry.dayCount ?? 1) > 1 && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-text">
+                    <span className="-ml-1 inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-medium">
                       <CalendarRange className="h-3 w-3" aria-hidden />
                       {t('sessionHistory.daysCount', { count: entry.dayCount })}
                     </span>
                   )}
-                  {idx === 0 && !entry.unavailable && Date.now() - entry.lastOpenedAt < RECENT_INDICATOR_MS && (
-                    <span className="inline-block h-2 w-2 rounded-full bg-primary shrink-0" />
-                  )}
-                </div>
-                <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
                   <span>
                     {t('sessionHistory.itemsCount', { count: entry.itemCount })}
                   </span>
                   {entry.totalDuration > 0 && (
-                    <span>{t('sessionHistory.minutes', { count: entry.totalDuration })}</span>
+                    <span>{t('units.minutes', { count: entry.totalDuration })}</span>
                   )}
                 </div>
               </div>
@@ -267,12 +338,13 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
                   />
                 )}
 
-                <div className="relative z-10 flex min-w-0 flex-1 items-start gap-3 pr-16">
+                {/* Above the card link (z-20) but click-through, so only the icon intercepts the pointer. */}
+                <div className="pointer-events-none relative z-30 flex min-w-0 flex-1 items-start gap-3 pr-16">
                   {content}
                 </div>
 
                 <div className="absolute top-3 right-3 z-30 flex items-center gap-1">
-                  {entry.type === 'dynamic' && !entry.unavailable && (
+                  {canDeleteSessionHistoryKind(kind) && (
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button
@@ -334,6 +406,7 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
                 </div>
 
                 <span className="absolute bottom-3 right-3 z-10 flex items-center gap-1 text-xs text-muted-foreground">
+                  <span className="sr-only">{t('sessionHistory.lastEdited')}: </span>
                   {formatRelativeDate(entry.updatedAt, t, i18n.language)}
                 </span>
               </div>
@@ -371,6 +444,6 @@ export const SessionHistoryList = ({ onReopenSession, onEmpty }: SessionHistoryL
           </AlertDialog>
         </div>
       )}
-    </div>
+    </section>
   );
 };

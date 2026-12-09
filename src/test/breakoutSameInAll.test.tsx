@@ -16,7 +16,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HelmetProvider } from 'react-helmet-async';
 import { DndContext } from '@dnd-kit/core';
 import { LocaleProvider } from '@/contexts/LocaleContext';
@@ -52,30 +51,27 @@ const makeBlock = (id: string, laneIndex: number): WorkshopItem => ({
 });
 
 function wrap(node: React.ReactNode) {
-  const queryClient = new QueryClient();
   return render(
-    <QueryClientProvider client={queryClient}>
-      <HelmetProvider>
-        <MemoryRouter>
-          <LocaleProvider>
-            <LibraryProvider>
-              <DndContext>
-                <DragDropProvider
-                  value={{
-                    activeId: null,
-                    activeData: undefined,
-                    activeParentId: null,
-                    dropIndicator: null,
-                  }}
-                >
-                  {node}
-                </DragDropProvider>
-              </DndContext>
-            </LibraryProvider>
-          </LocaleProvider>
-        </MemoryRouter>
-      </HelmetProvider>
-    </QueryClientProvider>,
+    <HelmetProvider>
+      <MemoryRouter>
+        <LocaleProvider>
+          <LibraryProvider>
+            <DndContext>
+              <DragDropProvider
+                value={{
+                  activeId: null,
+                  activeData: undefined,
+                  activeParentId: null,
+                  dropIndicator: null,
+                }}
+              >
+                {node}
+              </DragDropProvider>
+            </DndContext>
+          </LibraryProvider>
+        </LocaleProvider>
+      </MemoryRouter>
+    </HelmetProvider>,
   );
 }
 

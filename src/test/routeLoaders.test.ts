@@ -315,7 +315,7 @@ describe('landingPageLoader', () => {
 });
 
 describe('landingPagesLoader', () => {
-  it('returns the index immediately and a pages promise (defer shape)', async () => {
+  it('returns the index immediately and an un-awaited pages promise', async () => {
     const index = { landingPages: ['a', 'b'] };
     const pageA = { slug: 'a', title: 'A' };
     const pageB = { slug: 'b', title: 'B' };
@@ -353,9 +353,7 @@ describe('landingPagesLoader', () => {
       });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const deferred = await landingPagesLoader({ request: fakeRequest('/landing-pages') } as never);
-    // defer() returns a DeferredData; individual keys are awaited from .data
-    const data = await deferred.data;
+    const data = await landingPagesLoader({ request: fakeRequest('/landing-pages') } as never);
     expect(data.index).toEqual(index);
     expect(await data.pages).toEqual([pageA, pageB]);
   });
@@ -477,5 +475,35 @@ describe('fetchJsonOrThrow retries transient failures (runtime resilience)', () 
 
     await assertion;
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('content slug guard', () => {
+  const traversalSlugs = [
+    '..\\decode.php?data=v2:abc&x=',
+    '../decode.php',
+    'x?y=1',
+    'Foo',
+    'a/b',
+    '',
+  ];
+
+  it.each(traversalSlugs)('rejects %j with 404 before any fetch (blog)', async (slug) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const promise = blogArticleLoader({ params: { slug }, request: fakeRequest('/blog/x') } as never);
+    await expect(promise).rejects.toMatchObject({ status: slug === '' ? 400 : 404 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects traversal slugs for landing and template pages', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const slug = '..\\decode.php?data=v2:abc';
+    await expect(landingPageLoader({ params: { slug }, request: fakeRequest('/x') } as never)).rejects.toMatchObject({ status: 404 });
+    await expect(templateArticleLoader({ params: { slug }, request: fakeRequest('/templates/x') } as never)).rejects.toMatchObject({ status: 404 });
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('decode.php'));
+    vi.unstubAllGlobals();
   });
 });

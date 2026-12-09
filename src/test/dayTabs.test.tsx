@@ -129,13 +129,9 @@ describe('DayTabs', () => {
 
 describe('DayTabs when the boxes do not fit', () => {
   // Every box 100 wide: three of them need 100 * 3 + 2 gaps of 8 + 40 for the add button = 356.
-  // The day list button makes its box 24 wider.
   const setSpace = (space: number) => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(space);
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      if (this.hasAttribute('data-day-list')) return 24;
-      return this.querySelector('[data-day-list]') ? 124 : 100;
-    });
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
   };
   const dayList = () => screen.queryByRole('button', { name: 'days.switch' });
   const addButton = () => screen.queryByRole('button', { name: 'days.add' });
@@ -151,11 +147,12 @@ describe('DayTabs when the boxes do not fit', () => {
     expect(boxOf('Kick-off').className).not.toContain('invisible');
   });
 
-  it('keeps only the active box and gives it the day list when they do not fit', () => {
+  it('keeps only the active box and puts the day list in its own box next to it', () => {
     setSpace(355);
     renderBoxes();
 
-    expect(within(boxOf('Deep Dive')).getByRole('button', { name: 'days.switch' })).toBeTruthy();
+    expect(within(boxOf('Deep Dive')).queryByRole('button', { name: 'days.switch' })).toBeNull();
+    expect(dayList()?.textContent).toBe('2/3');
     expect(boxOf('Deep Dive').className).not.toContain('invisible');
     expect(boxOf('Kick-off').className).toContain('invisible');
     expect(boxOf('Wrap-up').className).toContain('invisible');

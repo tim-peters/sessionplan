@@ -2,20 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { WorkshopData } from '@/types/workshop';
 import { parseWorkshopJson } from '@/lib/workshopLocalStorage';
 import { decodeWorkshopFromUrl, encodeWorkshopToUrl } from '@/lib/workshopUrl';
-import { parseDuration, withoutNegativeDurations } from '@/lib/workshopUtils';
+import { withoutNegativeDurations } from '@/lib/workshopUtils';
 import { makeBlock, makeBreakout, makeGroup, makeWorkshop } from './test-helpers';
-
-describe('parseDuration', () => {
-  it.each([
-    ['25', 25],
-    ['0', 0],
-    ['-5', 0],
-    ['', 0],
-    ['abc', 0],
-  ])('reads %j as %i', (input, expected) => {
-    expect(parseDuration(input)).toBe(expected);
-  });
-});
 
 describe('withoutNegativeDurations', () => {
   it('returns a plan without negative durations unchanged', () => {

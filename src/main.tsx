@@ -5,13 +5,20 @@ import App from "./App.tsx";
 import "./index.css";
 import "./lib/i18n"; // Initialise i18next before anything renders
 import { isPrerendering } from "./lib/prerender";
+import { cacheLoadedContentForOffline } from "./lib/offline-content";
 import { migrateStorageKeys, KEYS } from "./lib/workshopLocalStorage";
 
 // Migrate legacy localStorage keys to the `sp:` namespace before rendering.
 migrateStorageKeys();
 
 
-if (!isPrerendering()) registerSW({ immediate: true });
+// Registered after the window `load` event (`immediate: false`): installing
+// the service worker downloads the whole precache, which must not compete
+// with the page's own first-load requests. Once it is ready, the content JSON
+// this first page load fetched is cached too, so the planner reloads offline.
+if (!isPrerendering()) {
+	registerSW({ immediate: false, onOfflineReady: () => void cacheLoadedContentForOffline() });
+}
 
 const rootElement = document.getElementById("root")!;
 const app = (

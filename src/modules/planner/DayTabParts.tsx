@@ -11,7 +11,7 @@ import { ComponentProps, forwardRef, KeyboardEventHandler, ReactNode } from 'rea
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, CalendarPlus, Check, ChevronDown, Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
-import { Input } from '@/components/primitives/input';
+import { RenameInput } from '@/components/atoms/RenameInput';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,7 +71,7 @@ export const DayButton = forwardRef<HTMLButtonElement, DayButtonProps>(
     const day = days[index];
     const label = getDayLabel(days, day.id, t);
     const duration = calculateEffectiveDuration(day.items, day.startTime);
-    const hint = [label, formatShortDate(day.date, dateLocale), duration > 0 ? formatDuration(duration) : null]
+    const hint = [label, formatShortDate(day.date, dateLocale), duration > 0 ? formatDuration(duration, t) : null]
       .filter(Boolean)
       .join(' · ');
 
@@ -89,7 +89,8 @@ export const DayButton = forwardRef<HTMLButtonElement, DayButtonProps>(
         className={cn(
           // The focus ring stays inside: the day's box clips everything beyond its edge.
           'relative flex items-center gap-1.5 self-stretch hover:text-foreground focus-visible:-outline-offset-2',
-          isActive && 'editable-field cursor-text',
+          // The hover outline sits inside the box too (the box clips outside it).
+          isActive && 'editable-field cursor-text -outline-offset-4',
           className,
         )}
       >
@@ -102,30 +103,11 @@ export const DayButton = forwardRef<HTMLButtonElement, DayButtonProps>(
 );
 DayButton.displayName = 'DayButton';
 
-interface DayRenameInputProps extends Pick<ComponentProps<'input'>, 'className' | 'placeholder'> {
-  value: string;
-  onChange: (value: string) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-}
+type DayRenameInputProps = Omit<ComponentProps<typeof RenameInput>, 'label'>;
 
-export const DayRenameInput = ({ value, onChange, onCommit, onCancel, ...props }: DayRenameInputProps) => {
+export const DayRenameInput = (props: DayRenameInputProps) => {
   const { t } = useTranslation('common');
-  return (
-    <Input
-      autoFocus
-      value={value}
-      aria-label={t('days.rename')}
-      onChange={(event) => onChange(event.target.value)}
-      onFocus={(event) => event.target.select()}
-      onBlur={onCommit}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') onCommit();
-        if (event.key === 'Escape') onCancel();
-      }}
-      {...props}
-    />
-  );
+  return <RenameInput label={t('days.rename')} {...props} />;
 };
 
 interface DayOptionsMenuProps {
@@ -191,23 +173,32 @@ interface DayListMenuProps {
   onAdd: () => void;
 }
 
-/** All days in a menu, for when only the active box stays visible. */
+/**
+ * All days in a menu, for when only the active box stays visible. Its own box
+ * next to the active one, with the day's position, so the other days are not
+ * overlooked.
+ */
 export const DayListMenu = ({ days, activeDayId, liveDayId, dateLocale, onPick, onAdd }: DayListMenuProps) => {
   const { t } = useTranslation('common');
   const canAdd = days.length < MAX_DAYS;
+  const position = days.findIndex((day) => day.id === activeDayId) + 1;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="icon"
+          size="none"
           data-day-list=""
-          className="-ml-1 mr-1 h-6 w-6 shrink-0 rounded-md text-muted-foreground"
+          // Same box as the day boxes next to it.
+          className="flex h-[2.875rem] shrink-0 items-center gap-1 rounded-xl border bg-card/95 px-2.5 text-sm text-muted-foreground shadow-sm backdrop-blur hover:text-foreground supports-[backdrop-filter]:bg-card/70 supports-[backdrop-filter]:hover:bg-accent"
           title={t('days.switch')}
           aria-label={t('days.switch')}
         >
-          <ChevronDown className="h-3.5 w-3.5" />
+          <span className="tabular-nums">
+            {position}/{days.length}
+          </span>
+          <ChevronDown className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-[60vh] min-w-[14rem] overflow-y-auto bg-popover">

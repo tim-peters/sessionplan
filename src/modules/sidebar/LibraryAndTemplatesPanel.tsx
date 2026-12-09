@@ -26,7 +26,7 @@ export const LibraryPanel = ({
 
   return (
     <>
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide sidebar-library-label ml-1 mb-1 px-3">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide sidebar-library-label ml-1 px-3">
         {t('sidebar.library')}
       </p>
       <div className="sidebar-panel">

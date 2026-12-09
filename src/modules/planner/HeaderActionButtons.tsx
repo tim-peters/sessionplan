@@ -8,6 +8,7 @@
 import { useState, useCallback, useRef } from 'react';
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Share2, X, Play, Square, Link, ChevronDown, Undo2, Printer, Menu } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { Badge } from '@/components/primitives/badge';
@@ -76,17 +77,13 @@ const PrintPlanButton = () => {
   );
 };
 
-const LastSavedLabel = ({ lastModified, dateLocale }: { lastModified: string; dateLocale: string }) => {
-  const { t } = useTranslation('common');
+/** "Stand: 24.11.2026 14:32 Uhr" — the date is left out for today. */
+const formatSnapshotStand = (lastModified: string, dateLocale: string, t: TFunction<'common'>) => {
   const date = new Date(lastModified);
   const isToday = date.toDateString() === new Date().toDateString();
-
-  return (
-    <span className="hidden md:inline text-xs">
-      {t('planner.sharedAt')} {!isToday && date.toLocaleDateString(dateLocale, { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' '}
-      {date.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })} Uhr
-    </span>
-  );
+  const day = isToday ? '' : date.toLocaleDateString(dateLocale, { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ';
+  const time = t('planner.sharedAtTime', { time: date.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }) });
+  return `${t('planner.sharedAt')} ${day}${time}`;
 };
 
 export const HeaderActionButtons = ({
@@ -136,6 +133,7 @@ export const HeaderActionButtons = ({
   ), [canEditServerSession, isLegacyServerSession, allowEditing, getEditorShareUrl, getReadOnlyShareUrl]);
   const [wasCopiedSnapshot, triggerCopiedSnapshot] = useCopiedState();
   const hasSeenPopoverRef = useRef(false);
+  const snapshotStand = !serverKey && lastModified ? formatSnapshotStand(lastModified, dateLocale, t) : undefined;
 
   const copyDynamicLink = useCallback(async (url: string) => {
     try {
@@ -192,9 +190,9 @@ export const HeaderActionButtons = ({
       setSharePopoverOpen(true);
     }
     if (await copyDynamicLink(getShareUrl())) {
-      if (!isFirstTime) toast.success(t('planner.copyLinkCopied'));
+      if (!isFirstTime) toast.success(t('planner.copyLinkCopied'), { description: snapshotStand });
     }
-  }, [getShareUrl, copyDynamicLink, setSharePopoverOpen, t]);
+  }, [getShareUrl, copyDynamicLink, setSharePopoverOpen, t, snapshotStand]);
 
   const handleChevronClick = useCallback(() => {
     hasSeenPopoverRef.current = true;
@@ -224,6 +222,7 @@ export const HeaderActionButtons = ({
     },
     wasCopiedSnapshot,
     onCopySnapshotLink: handleCopySnapshotLink,
+    snapshotStand,
   };
 
   return (
@@ -309,7 +308,6 @@ export const HeaderActionButtons = ({
                 {...hintAttrs('openShare')}
               >
                 {serverKey ? <Link className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-                {!serverKey && lastModified && <LastSavedLabel lastModified={lastModified} dateLocale={dateLocale} />}
               </Button>
               <Button
                 variant="ghost"

@@ -27,6 +27,7 @@
  */
 import { RefObject, useCallback } from 'react';
 import { KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   findActiveRegionOfKind,
 } from '@/lib/textFormatting';
@@ -56,6 +57,7 @@ export const useFormattingActions = ({
   onChange: (value: string) => void;
   scheduleSelectionStateUpdate: () => void;
 }): UseFormattingActionsResult => {
+  const { t } = useTranslation('common');
   // Shared routing for Bold/Italic: if the caret/selection currently sits
   // inside a matching format region, toggle it OFF; otherwise wrap the
   // selection with the marker. Used by both the toolbar buttons and the
@@ -94,12 +96,12 @@ export const useFormattingActions = ({
     // Insert path: needs a selection to wrap with `[text](url)`.
     const selectedText = textarea.value.substring(textarea.selectionStart, textarea.selectionEnd);
     if (!selectedText) return;
-    const url = promptForLink();
+    const url = promptForLink(t('formatting.linkPrompt'));
     if (!url) return;
     const result = insertLink(textarea, url);
     if (result !== null && result !== textarea.value) onChange(result);
     scheduleSelectionStateUpdate();
-  }, [textareaRef, onChange, scheduleSelectionStateUpdate]);
+  }, [textareaRef, onChange, scheduleSelectionStateUpdate, t]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (!multiline && e.key === 'Enter') {

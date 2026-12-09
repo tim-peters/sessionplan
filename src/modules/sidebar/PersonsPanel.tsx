@@ -1,5 +1,5 @@
 import { Button } from '@/components/primitives/button';
-import { Pencil, Plus, Users } from 'lucide-react';
+import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Person } from '@/types/workshop';
 import { SidebarSectionHeader } from './SidebarSectionHeader';
@@ -16,7 +16,7 @@ interface PersonsPanelProps {
   editingPersonId: string | null;
   onStartEditPerson: (id: string) => void;
   onUpdatePerson: (id: string, name: string, color: string) => void;
-  onRequestDeletePerson: (id: string, name: string) => void;
+  onDeletePerson: (id: string) => void;
   showNewPersonForm: boolean;
   newPersonColor: string;
   onShowNewPersonForm: () => void;
@@ -31,7 +31,7 @@ export const PersonsPanel = ({
   editingPersonId,
   onStartEditPerson,
   onUpdatePerson,
-  onRequestDeletePerson,
+  onDeletePerson,
   showNewPersonForm,
   newPersonColor,
   onShowNewPersonForm,
@@ -66,12 +66,13 @@ export const PersonsPanel = ({
                 initialName={person.name}
                 initialColor={person.color}
                 namePlaceholder={t('sidebar.addPerson')}
+                label={t('sidebar.editPerson')}
                 onSave={(name, color) => onUpdatePerson(person.id, name, color)}
                 onCancel={() => onStartEditPerson(person.id)}
-                onDelete={() => onRequestDeletePerson(person.id, person.name)}
+                onDelete={() => onDeletePerson(person.id)}
               />
             ) : (
-              <div key={person.id} className="sidebar-item group">
+              <div key={person.id} className="sidebar-item sidebar-item-static group">
                 <PersonAvatar name={person.name} color={person.color} size="sm" />
                 <span className="flex-1 truncate">{person.name}</span>
                 <Button variant="plain" size="none"
@@ -87,6 +88,18 @@ export const PersonsPanel = ({
                 >
                   <Pencil className="h-3 w-3 text-muted-foreground" />
                 </Button>
+                {/* Deleting needs no confirmation: Undo restores the person with its assignments. */}
+                <Button variant="plain" size="none"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeletePerson(person.id);
+                  }}
+                  className="sidebar-action p-1 hover:bg-destructive/10 rounded transition-opacity"
+                  title={t('actions.delete')}
+                  aria-label={t('actions.delete')}
+                >
+                  <Trash2 className="h-3 w-3 text-destructive-text" />
+                </Button>
               </div>
             ),
           )}
@@ -96,6 +109,7 @@ export const PersonsPanel = ({
               initialName=""
               initialColor={newPersonColor || DEFAULT_PERSON_COLOR}
               namePlaceholder={t('sidebar.addPerson')}
+              label={t('sidebar.addPerson')}
               onSave={(name, color) => onAddPerson(name, color)}
               onCancel={onHideNewPersonForm}
             />

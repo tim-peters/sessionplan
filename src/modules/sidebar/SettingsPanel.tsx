@@ -21,7 +21,6 @@ interface SettingsPanelProps {
   /** Open the optional feedback dialog (always available; bypasses locks). */
   onOpenFeedback?: () => void;
   onOpenKeyboardShortcuts?: () => void;
-  panelRef: React.RefObject<HTMLDivElement>;
 }
 
 export const SettingsPanel = ({
@@ -38,14 +37,12 @@ export const SettingsPanel = ({
   onOpenAiHelp,
   onOpenFeedback,
   onOpenKeyboardShortcuts,
-  panelRef,
 }: SettingsPanelProps) => {
   const { t } = useTranslation('common');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <div
-      ref={panelRef}
       className="absolute bottom-full left-0 right-0 bg-popover border-y shadow-[0_-4px_16px_rgba(0,0,0,0.08)] overflow-y-auto z-20"
     >
       <div className="py-2 space-y-1">

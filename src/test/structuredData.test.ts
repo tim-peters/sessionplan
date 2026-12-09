@@ -94,4 +94,24 @@ describe('toJsonLdPayload', () => {
       '@graph': [a, b],
     });
   });
+
+  it('flattens a pure @graph wrapper entry instead of nesting @graph', () => {
+    const article = { '@type': 'BlogPosting' };
+    const faq = { '@type': 'FAQPage' };
+    const wrapper = { '@context': 'https://schema.org', '@graph': [article, faq] };
+    const crumbs = { '@context': 'https://schema.org', '@type': 'BreadcrumbList' };
+    expect(toJsonLdPayload([wrapper, crumbs])).toEqual({
+      '@context': 'https://schema.org',
+      '@graph': [article, faq, crumbs],
+    });
+  });
+
+  it('keeps a node that carries @graph alongside other properties intact', () => {
+    const named = { '@context': 'https://schema.org', '@id': 'x', '@graph': [{ '@type': 'Thing' }] };
+    const other = { '@context': 'https://schema.org', '@type': 'WebSite' };
+    expect(toJsonLdPayload([named, other])).toEqual({
+      '@context': 'https://schema.org',
+      '@graph': [named, other],
+    });
+  });
 });

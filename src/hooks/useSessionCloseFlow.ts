@@ -1,13 +1,16 @@
 /**
  * useSessionCloseFlow — Closing a session and opening a migrated legacy link.
  * Both may first have to confirm that unsaved changes get lost, and share one
- * confirmation dialog for that.
+ * confirmation dialog for that. Esc, easy to hit by accident, also asks before
+ * it closes a plan with blocks when nothing would get lost.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 interface UseSessionCloseFlowArgs {
   getHasUnsavedCloseRisk: () => boolean;
+  /** Esc asks first only for a plan that has blocks. */
+  planHasItems: boolean;
   resetSyncState: () => void;
   resetWorkshop: (options: { navigatesAway: boolean }) => void;
   onReset?: () => void;
@@ -19,6 +22,8 @@ interface SessionCloseFlow {
   showCloseConfirmDialog: boolean;
   /** The open confirmation is about opening a migrated session, not about closing. */
   isOpeningMigratedSession: boolean;
+  /** The open confirmation only guards against an accidental Esc; nothing gets lost. */
+  isEscapeCloseConfirm: boolean;
   handleReset: () => void;
   handleCloseSessionShortcut: () => void;
   handleMigrateLegacyLink: () => Promise<string | null>;
@@ -28,6 +33,7 @@ interface SessionCloseFlow {
 
 export const useSessionCloseFlow = ({
   getHasUnsavedCloseRisk,
+  planHasItems,
   resetSyncState,
   resetWorkshop,
   onReset,
@@ -36,6 +42,7 @@ export const useSessionCloseFlow = ({
 }: UseSessionCloseFlowArgs): SessionCloseFlow => {
   const { t } = useTranslation('common');
   const [showCloseConfirmDialog, setShowCloseConfirmDialog] = useState(false);
+  const [isEscapeCloseConfirm, setIsEscapeCloseConfirm] = useState(false);
   const migrationConfirmationRef = useRef<((confirmed: boolean) => void) | null>(null);
   useEffect(() => () => migrationConfirmationRef.current?.(false), []);
 
@@ -45,6 +52,8 @@ export const useSessionCloseFlow = ({
   // flows through handleReset so dialog wiring stays consistent.
   const hasUnsavedCloseRiskRef = useRef(false);
   hasUnsavedCloseRiskRef.current = getHasUnsavedCloseRisk();
+  const planHasItemsRef = useRef(planHasItems);
+  planHasItemsRef.current = planHasItems;
 
   const performCloseSession = useCallback(() => {
     // Null out all server-sync bookkeeping first so no banner or stale
@@ -56,6 +65,7 @@ export const useSessionCloseFlow = ({
 
   const confirmOrClose = useCallback((hasUnsavedCloseRisk: boolean) => {
     if (hasUnsavedCloseRisk) {
+      setIsEscapeCloseConfirm(false);
       setShowCloseConfirmDialog(true);
       return;
     }
@@ -67,8 +77,13 @@ export const useSessionCloseFlow = ({
   }, [confirmOrClose, getHasUnsavedCloseRisk]);
 
   const handleCloseSessionShortcut = useCallback(() => {
-    // Read the ref, not getHasUnsavedCloseRisk — shortcuts close over a
+    // Read the refs, not getHasUnsavedCloseRisk — shortcuts close over a
     // callback created at mount and would otherwise pin stale state.
+    if (!hasUnsavedCloseRiskRef.current && planHasItemsRef.current) {
+      setIsEscapeCloseConfirm(true);
+      setShowCloseConfirmDialog(true);
+      return;
+    }
     confirmOrClose(hasUnsavedCloseRiskRef.current);
   }, [confirmOrClose]);
 
@@ -77,6 +92,7 @@ export const useSessionCloseFlow = ({
       if (migrationConfirmationRef.current) return null;
       const confirmed = await new Promise<boolean>((resolve) => {
         migrationConfirmationRef.current = resolve;
+        setIsEscapeCloseConfirm(false);
         setShowCloseConfirmDialog(true);
       });
       if (!confirmed) return null;
@@ -98,12 +114,13 @@ export const useSessionCloseFlow = ({
   return {
     showCloseConfirmDialog,
     isOpeningMigratedSession: migrationConfirmationRef.current !== null,
+    isEscapeCloseConfirm,
     handleReset,
     handleCloseSessionShortcut,
     handleMigrateLegacyLink,
     handleCloseConfirmOpenChange: (open) => {
       // Track cancellations triggered by the X (Esc / overlay click).
-      if (!open && showCloseConfirmDialog) {
+      if (!open && showCloseConfirmDialog && !isEscapeCloseConfirm) {
       }
       if (!open) takeMigrationConfirmation()?.(false);
       setShowCloseConfirmDialog(open);

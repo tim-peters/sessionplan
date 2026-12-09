@@ -1,10 +1,13 @@
-import { Button } from '@/components/primitives/button';
-import { useRouteError, isRouteErrorResponse, Link } from 'react-router-dom';
+import { useRouteError, isRouteErrorResponse } from 'react-router-dom';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Compass, Home, Plus, RotateCw, TriangleAlert } from 'lucide-react';
 import { DocumentMeta } from '@/hooks/useDocumentMeta';
-import { PageFooter } from '@/components/layout/PageFooter';
-import { signalPrerenderReady } from '@/lib/prerender';
+import { useLocale } from '@/contexts/LocaleContext';
+import { getLocaleRoot } from '@/lib/localeUtils';
+import { ErrorPage } from '@/components/states/ErrorPage';
+import { START_PLAN_STATE } from '@/lib/start-plan';
+
 /**
  * Error Boundary für React Router
  * Fängt Fehler in Loadern und Components ab
@@ -12,60 +15,65 @@ import { signalPrerenderReady } from '@/lib/prerender';
 export function ErrorBoundary() {
   const error = useRouteError();
 
-  useEffect(() => {
-    // Signal prerender ready even on error pages so Puppeteer doesn't timeout
-    signalPrerenderReady();
-  }, []);
-  
   // 404 Error
   if (isRouteErrorResponse(error) && error.status === 404) {
-    return <NotFoundError />;
+    return <NotFoundPage />;
   }
-  
+
   // Andere Fehler
   return <GenericError error={error} />;
 }
 
-function NotFoundError() {
+/**
+ * 404 page, shared by the catch-all route and loaders that throw a 404.
+ * The catch-all route is prerendered as /404, so it passes
+ * `blocksPrerender={false}`; a loader 404 keeps the guard.
+ */
+export function NotFoundPage({ blocksPrerender = true }: { blocksPrerender?: boolean }) {
   const { t } = useTranslation('common');
+  const { locale } = useLocale();
+  const rootPath = getLocaleRoot(locale);
 
   useEffect(() => {
   }, []);
+
   return (
     <>
       <DocumentMeta
         title={t('errors.notFound')}
         description={t('errors.notFoundDesc')}
+        canonicalPath="/404"
         noindex={true}
+        robots="noindex,nofollow"
       />
-      <div className="min-h-screen flex flex-col" data-error-page="true">
-        <main className="flex-1 flex items-center justify-center px-4">
-          <div className="text-center max-w-md">
-            <h1 className="text-6xl font-bold text-gray-900 dark:text-gray-100 mb-4">
-              404
-            </h1>
-            <h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-4">
-              {t('errors.notFound')}
-            </h2>
-            <p className="text-muted-foreground mb-8">
-              {t('errors.notFoundDesc')}
-            </p>
-            <Button asChild className="h-auto px-6 py-3">
-              <Link to="/">{t('errors.backHome')}</Link>
-            </Button>
-          </div>
-        </main>
-        <div className="mx-6 md:mx-0">
-          <PageFooter />
-        </div>
-      </div>
+      <ErrorPage
+        blocksPrerender={blocksPrerender}
+        icon={Compass}
+        eyebrow="404"
+        title={t('errors.notFound')}
+        description={t('errors.notFoundDesc')}
+        primaryAction={{
+          label: t('errors.createPlan'),
+          icon: Plus,
+          to: rootPath,
+          state: START_PLAN_STATE,
+        }}
+        secondaryActions={[
+          {
+            label: t('errors.toHome'),
+            icon: Home,
+            to: rootPath,
+          },
+        ]}
+      />
     </>
   );
 }
 
 function GenericError({ error }: { error: unknown }) {
   const { t } = useTranslation('common');
-  const errorMessage = error instanceof Error ? error.message : 'Ein unerwarteter Fehler ist aufgetreten.';
+  const { locale } = useLocale();
+  const errorMessage = error instanceof Error ? error.message : t('errors.somethingWrongDesc');
 
   useEffect(() => {
   }, [errorMessage]);
@@ -73,49 +81,38 @@ function GenericError({ error }: { error: unknown }) {
   return (
     <>
       <DocumentMeta
-        title={t('errors.oops')}
+        title={t('errors.somethingWrong')}
         description=""
         noindex={true}
       />
-      <div className="min-h-screen flex flex-col" data-error-page="true">
-        <main className="flex-1 flex items-center justify-center px-4">
-          <div className="text-center max-w-md">
-            <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-4">
-              {t('errors.oops')}
-            </h1>
-            <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-200 mb-4">
-              {t('errors.somethingWrong')}
-            </h2>
-            <p className="text-muted-foreground mb-2">
-              {errorMessage}
-            </p>
-            {import.meta.env.DEV && error instanceof Error && error.stack && (
-              <details className="mt-4 text-left text-xs bg-gray-100 dark:bg-gray-800 p-4 rounded overflow-auto max-h-60">
-                <summary className="cursor-pointer font-semibold mb-2">
-                  {t('errors.stackTrace')}
-                </summary>
-                <pre className="text-red-600 dark:text-red-400 whitespace-pre-wrap">
-                  {error.stack}
-                </pre>
-              </details>
-            )}
-            <div className="mt-8 flex gap-4 justify-center">
-              <Button
-                onClick={() => window.location.reload()}
-                className="h-auto px-6 py-3"
-              >
-                {t('errors.reload')}
-              </Button>
-              <Button asChild variant="outline" className="h-auto px-6 py-3">
-                <Link to="/">{t('errors.toHome')}</Link>
-              </Button>
-            </div>
-          </div>
-        </main>
-        <div className="mx-6 md:mx-0">
-          <PageFooter />
-        </div>
-      </div>
+      <ErrorPage
+        icon={TriangleAlert}
+        tone="warning"
+        title={t('errors.somethingWrong')}
+        description={t('errors.somethingWrongDesc')}
+        primaryAction={{
+          label: t('errors.reload'),
+          icon: RotateCw,
+          onClick: () => window.location.reload(),
+        }}
+        secondaryActions={[
+          {
+            label: t('errors.createPlan'),
+            icon: Plus,
+            to: getLocaleRoot(locale),
+            state: START_PLAN_STATE,
+          },
+        ]}
+      >
+        {import.meta.env.DEV && error instanceof Error && error.stack && (
+          <details className="mt-6 max-h-60 overflow-auto rounded bg-muted p-4 text-left text-xs">
+            <summary className="mb-2 cursor-pointer font-semibold">
+              {errorMessage} · {t('errors.stackTrace')}
+            </summary>
+            <pre className="whitespace-pre-wrap text-destructive-text">{error.stack}</pre>
+          </details>
+        )}
+      </ErrorPage>
     </>
   );
 }

@@ -13,6 +13,9 @@ import {
   getBlockTypeName,
   getWorkshopTitle,
   withDisplayNames,
+  removeBreakoutLane,
+  renameBreakoutLane,
+  getRoomName,
 } from '@/lib/workshopUtils';
 import { WorkshopItem, BlockType, DEFAULT_BLOCK_TYPES, createEmptyWorkshop } from '@/types/workshop';
 import { makeBlock, makeGroup, makeBreakout } from './test-helpers';
@@ -308,5 +311,58 @@ describe('getWorkshopTitle', () => {
 
   it('returns a custom title unchanged', () => {
     expect(getWorkshopTitle('Design Sprint', fakeT)).toBe('Design Sprint');
+  });
+});
+
+describe('removeBreakoutLane', () => {
+  it('drops the room with its blocks and moves later rooms up', () => {
+    const a = makeBlock({ laneIndex: 0 });
+    const b = makeBlock({ laneIndex: 1 });
+    const c = makeBlock({ laneIndex: 2 });
+    const breakout = makeBreakout([a, b, c], {
+      lanes: 3,
+      lanePersons: { 0: ['p0'], 1: ['p1'], 2: ['p2'] },
+      laneNames: { 1: 'Marketing', 2: 'Sales' },
+    });
+
+    const updates = removeBreakoutLane(breakout, 1);
+
+    expect(updates.lanes).toBe(2);
+    expect(updates.children?.map((child) => [child.id, child.laneIndex])).toEqual([
+      [a.id, 0],
+      [c.id, 1],
+    ]);
+    expect(updates.lanePersons).toEqual({ 0: ['p0'], 1: ['p2'] });
+    expect(updates.laneNames).toEqual({ 1: 'Sales' });
+  });
+
+  it('treats a missing laneIndex as the first room', () => {
+    const first = makeBlock({ duration: 5 });
+    const second = makeBlock({ laneIndex: 1 });
+    const updates = removeBreakoutLane(makeBreakout([first, second], { lanes: 2 }), 0);
+    expect(updates.children?.map((child) => [child.id, child.laneIndex])).toEqual([[second.id, 0]]);
+    expect(updates.lanePersons).toBeUndefined();
+  });
+});
+
+describe('renameBreakoutLane', () => {
+  it('stores a trimmed name for the room', () => {
+    const breakout = makeBreakout([], { lanes: 3, laneNames: { 0: 'A' } });
+    expect(renameBreakoutLane(breakout, 2, '  Team C ')).toEqual({ laneNames: { 0: 'A', 2: 'Team C' } });
+  });
+
+  it('returns the room to its default name when emptied', () => {
+    const breakout = makeBreakout([], { lanes: 2, laneNames: { 0: 'A', 1: 'B' } });
+    expect(renameBreakoutLane(breakout, 1, '  ')).toEqual({ laneNames: { 0: 'A' } });
+    expect(getRoomName(breakout, 1)).toBe('B');
+  });
+
+  it('changes nothing when the name stays the same', () => {
+    expect(renameBreakoutLane(makeBreakout([], { laneNames: { 0: 'A' } }), 0, 'A ')).toBeUndefined();
+    expect(renameBreakoutLane(makeBreakout([]), 1, '')).toBeUndefined();
+  });
+
+  it('has no name for rooms of plans without names', () => {
+    expect(getRoomName(makeBreakout([]), 0)).toBeUndefined();
   });
 });

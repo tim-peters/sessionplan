@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 
 // The list's right padding, the gap before the add button and the button itself.
+// Collapsed, the day list button takes this place; it sits outside the list and is not measured.
 const ADD_BUTTON_SPACE = 40;
 const BOX_GAP = 8;
 // Measured widths are rounded. Without a margin, the boxes could keep flipping at the exact limit.
@@ -10,9 +11,7 @@ const allBoxesFit = (container: HTMLElement, list: HTMLElement, fitBefore: boole
   // Not laid out (e.g. hidden on mobile): nothing to decide.
   if (container.clientWidth === 0) return true;
   const boxes = Array.from(list.children) as HTMLElement[];
-  // The day list button only exists while the boxes do not fit, so it must not count.
-  const dayListWidth = list.querySelector<HTMLElement>('[data-day-list]')?.offsetWidth ?? 0;
-  const boxesWidth = boxes.reduce((sum, box) => sum + box.offsetWidth, 0) - dayListWidth;
+  const boxesWidth = boxes.reduce((sum, box) => sum + box.offsetWidth, 0);
   const needed = boxesWidth + BOX_GAP * Math.max(0, boxes.length - 1) + ADD_BUTTON_SPACE;
   return container.clientWidth >= needed + (fitBefore ? 0 : EXPAND_MARGIN);
 };

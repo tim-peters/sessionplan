@@ -19,6 +19,10 @@ import {
 } from '@/lib/playModeUtils';
 import { PLAY_MODE_TICK_MS } from '@/lib/timing';
 
+const DING_SOUND = '/assets/ding.mp3';
+const DINGDONG_SOUND = '/assets/dingdong.mp3';
+const SUCCESS_SOUND = '/assets/success.mp3';
+
 export interface PlayModeState {
   isActive: boolean;
   currentDisplay: CurrentDisplay | null;
@@ -132,6 +136,26 @@ export function usePlayMode(
   const soundsEnabledRef = useRef(soundsEnabled);
   soundsEnabledRef.current = soundsEnabled;
 
+  // One element per sound, reused for every playback. Once Live Mode runs
+  // with sounds on, the later cues are fetched ahead of time so they play
+  // on the second the block ends, even if the connection drops meanwhile.
+  const audioCache = useRef(new Map<string, HTMLAudioElement>());
+  const getAudio = useCallback((src: string) => {
+    let audio = audioCache.current.get(src);
+    if (!audio) {
+      audio = new Audio(src);
+      audio.preload = 'auto';
+      audioCache.current.set(src, audio);
+    }
+    return audio;
+  }, []);
+
+  useEffect(() => {
+    if (!isActive || !soundsEnabled) return;
+    getAudio(DINGDONG_SOUND);
+    getAudio(SUCCESS_SOUND);
+  }, [isActive, soundsEnabled, getAudio]);
+
   useEffect(() => {
     const previous = previousAudioState.current;
     const currentBlockId = currentDisplay?.current?.id ?? null;
@@ -142,10 +166,10 @@ export function usePlayMode(
     let sound: string | null = null;
     // Play Mode has just started.
     if (isActive && !previous.isActive) {
-      sound = '/assets/ding.mp3';
+      sound = DING_SOUND;
     // The current block has ended without another block to switch to.
     } else if (isActive && currentBlockId === null && previous.currentBlockId !== null) {
-      sound = '/assets/success.mp3';
+      sound = SUCCESS_SOUND;
     // The current block's time is up and Play Mode switches to the next block.
     } else if (
       isActive &&
@@ -153,15 +177,16 @@ export function usePlayMode(
       previous.currentBlockId !== null &&
       currentBlockId !== previous.currentBlockId
     ) {
-      sound = '/assets/dingdong.mp3';
+      sound = DINGDONG_SOUND;
     // The automatically running session has reached its total duration.
     } else if (!isActive && previous.isActive && elapsedMinutes >= totalDuration) {
-      sound = '/assets/success.mp3';
+      sound = SUCCESS_SOUND;
     }
 
     if (!sound) return;
 
-    const audio = new Audio(sound);
+    const audio = getAudio(sound);
+    audio.currentTime = 0;
     void audio
       .play()
       .then(() => {
@@ -172,7 +197,7 @@ export function usePlayMode(
       .catch(() => {
         // Browsers may block playback when Play Mode starts automatically.
       });
-  }, [currentDisplay, elapsedMinutes, isActive, soundsEnabled, totalDuration]);
+  }, [currentDisplay, elapsedMinutes, isActive, soundsEnabled, totalDuration, getAudio]);
 
   return {
     isActive,

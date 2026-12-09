@@ -38,6 +38,7 @@ import {
   UpdateServerSessionResult,
   getSessionHistory,
   upsertSessionToHistory,
+  markSessionVersionSeen,
   removeSessionFromHistory,
   encodeWorkshopToUrl,
   getLegacyMigration,
@@ -68,8 +69,12 @@ interface UseWorkshopServerSyncArgs {
   currentSessionIdRef: React.MutableRefObject<string | null>;
   setWorkshop: (updater: (prev: WorkshopData) => WorkshopData) => void;
   onExternalUpdate?: (version: number) => void;
-  onSessionNotFound?: () => void;
-  onSessionUnavailable?: (reason: SessionUnavailableReason) => void;
+  /**
+   * `initial` is true for the load of the link in the address bar on mount,
+   * when no plan is open yet; false when switching from an open plan.
+   */
+  onSessionNotFound?: (initial: boolean) => void;
+  onSessionUnavailable?: (reason: SessionUnavailableReason, initial: boolean) => void;
 }
 
 export interface WorkshopServerSync {
@@ -176,12 +181,17 @@ export const useWorkshopServerSync = ({
   const isUnmountedRef = useRef(false);
   const sendPutRef = useRef<(() => void) | null>(null);
 
-  const historyHash = useCallback((existing?: SessionHistoryEntry): string => {
-    const current = window.location.hash;
+  /**
+   * The secrets to remember for a loaded Dynamic Link. `loadedHash` is the hash
+   * the session was fetched with, not `window.location.hash`: opened from the
+   * list, the router commits the new URL only after its loaders ran, so the
+   * server may answer while the address bar still shows the previous page.
+   */
+  const historyHash = useCallback((loadedHash: string, existing?: SessionHistoryEntry): string => {
     const stored = existing?.serverHash;
-    return stored && getServerSessionAccess(stored).writeCapability && !getServerSessionAccess(current).writeCapability
+    return stored && getServerSessionAccess(stored).writeCapability && !getServerSessionAccess(loadedHash).writeCapability
       ? stored
-      : current;
+      : loadedHash;
   }, []);
 
   const updateUnsyncedState = useCallback(() => {
@@ -192,6 +202,8 @@ export const useWorkshopServerSync = ({
   const recordVersion = useCallback((version: number) => {
     serverVersionRef.current = version;
     setServerVersion(version);
+    // The session history marks dynamic links that changed elsewhere since.
+    if (serverKeyRef.current) markSessionVersionSeen(serverKeyRef.current, version);
   }, []);
 
   /** The local state now equals this server state: nothing is left to sync. */
@@ -283,12 +295,13 @@ export const useWorkshopServerSync = ({
   useEffect(() => {
     const key = getKeyFromSearch();
     if (!key) return;
+    const loadedHash = window.location.hash;
 
     let cancelled = false;
     const sessionGeneration = sessionGenerationRef.current;
     setIsLoadingFromServer(true);
 
-    fetchServerSessionStatus(key).then((result) => {
+    fetchServerSessionStatus(key, getServerSessionAccess(loadedHash)).then((result) => {
       if (cancelled || sessionGenerationRef.current !== sessionGeneration) return;
       if (result.status === 'available') {
         setIsServerSessionLoaded(true);
@@ -315,7 +328,8 @@ export const useWorkshopServerSync = ({
           ...getPlanStats(result.data),
           type: 'dynamic',
           serverKey: key,
-          serverHash: historyHash(existing),
+          serverHash: historyHash(loadedHash, existing),
+          seenVersion: result.version,
         });
       } else if (result.status === 'not-found') {
         clearKeyFromUrl();
@@ -326,7 +340,7 @@ export const useWorkshopServerSync = ({
         syncFailureReasonRef.current = null;
         setIsLoadingFromServer(false);
         updateUnsyncedState();
-        onSessionNotFound?.();
+        onSessionNotFound?.(true);
       } else {
         // 'unavailable' — keep the key in the URL so the user can retry by
         // reloading or revisiting the link, and surface the reason via the
@@ -338,7 +352,7 @@ export const useWorkshopServerSync = ({
         syncFailureReasonRef.current = null;
         setIsLoadingFromServer(false);
         updateUnsyncedState();
-        onSessionUnavailable?.(result.reason);
+        onSessionUnavailable?.(result.reason, true);
       }
       setIsLoadingFromServer(false);
     });
@@ -448,6 +462,8 @@ export const useWorkshopServerSync = ({
       if (sessionGenerationRef.current !== sessionGeneration) return;
       unconfirmedPutsRef.current.push({ commitId, data, dirtyGeneration });
     }).then((result: UpdateServerSessionResult) => {
+      // A write of our own is no change from elsewhere, even after leaving.
+      if (!('serverData' in result) && !('reason' in result)) markSessionVersionSeen(key, result.version);
       if (sessionGenerationRef.current !== sessionGeneration) return;
       inFlightPutRef.current = null;
       if ('serverData' in result) {
@@ -535,8 +551,13 @@ export const useWorkshopServerSync = ({
     const key = serverKeyRef.current;
     if (!key || pollInFlightRef.current || isConflictedRef.current || inFlightPutRef.current) return;
     if (syncFailureReasonRef.current === 'deleted' || navigator.onLine === false) return;
+    const access = getServerSessionAccess();
+    // A link that lost its #k= fragment can never be decrypted, so polling it
+    // would only repeat the missingKey error (already reported once on load).
+    // Checked per poll so a corrected hash resumes polling on its own.
+    if (!isLegacyServerKey(key) && !access.encryptionKey) return;
     // A dirty writer has a PUT due, which runs the same check on the server.
-    const hasWriteAccess = isLegacyServerKey(key) || !!getServerSessionAccess().writeCapability;
+    const hasWriteAccess = isLegacyServerKey(key) || !!access.writeCapability;
     const failure = syncFailureReasonRef.current;
     const hasPutDue = isDirtyRef.current && hasWriteAccess && (failure === null || failure === 'server');
     if (hasPutDue) return;
@@ -545,7 +566,7 @@ export const useWorkshopServerSync = ({
     pollInFlightRef.current = true;
     let result: Awaited<ReturnType<typeof fetchServerSessionStatus>>;
     try {
-      result = await fetchServerSessionStatus(key);
+      result = await fetchServerSessionStatus(key, access);
     } finally {
       pollInFlightRef.current = false;
     }
@@ -678,6 +699,7 @@ export const useWorkshopServerSync = ({
         type: 'dynamic',
         serverKey: key,
         serverHash: window.location.hash,
+        seenVersion: version,
       });
       return window.location.href;
     } finally {
@@ -805,6 +827,7 @@ export const useWorkshopServerSync = ({
         type: 'dynamic',
         serverKey: key,
         serverHash: hash,
+        seenVersion: version,
       });
       // Hide the old entry after success; actively reopening its URL may
       // add it to history again. The server session itself stays untouched.
@@ -925,7 +948,8 @@ export const useWorkshopServerSync = ({
           ...getPlanStats(result.data),
           type: 'dynamic',
           serverKey: key,
-          serverHash: historyHash(existing),
+          serverHash: historyHash(hash, existing),
+          seenVersion: result.version,
         });
       } else if (result.status === 'not-found') {
         clearKeyFromUrl();
@@ -936,7 +960,7 @@ export const useWorkshopServerSync = ({
         syncFailureReasonRef.current = null;
         setIsLoadingFromServer(false);
         updateUnsyncedState();
-        onSessionNotFound?.();
+        onSessionNotFound?.(false);
       } else {
         // 'unavailable' — keep the key in the URL and surface the reason.
         serverKeyRef.current = key;
@@ -946,7 +970,7 @@ export const useWorkshopServerSync = ({
         syncFailureReasonRef.current = null;
         setIsLoadingFromServer(false);
         updateUnsyncedState();
-        onSessionUnavailable?.(result.reason);
+        onSessionUnavailable?.(result.reason, false);
       }
       setIsLoadingFromServer(false);
     });

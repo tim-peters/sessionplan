@@ -1,7 +1,5 @@
 {
   "nav": {
-    "backToPlanner": "← Back to Sessionplan",
-    "backToBlog": "← Back to Blog",
     "toTool": "Open tool"
   },
   "feedback": {
@@ -56,26 +54,34 @@
     "filterLabel": "Template categories"
   },
   "footer": {
-    "mode": "Modes",
+    "mode": "Planning tools",
     "templates": "Templates",
     "blog": "Blog",
     "enterprise": "Enterprise",
     "imprint": "Imprint",
     "privacy": "Privacy",
-    "author": "Developed by Tim J. Peters",
     "language": "Language",
-    "tagline": "Free agenda planner for workshops, trainings and events — offline, no account needed.",
-    "openSource": "Open Source on GitHub",
+    "tagline": "Free agenda planner for workshops, trainings and events — privacy-first without an account.",
     "gdprCompliant": "GDPR-compliant",
-    "gdprCompliantSubtitle": "Privacy policy",
     "hostedInEu": "Hosted in the EU",
-    "hostedInEuSubtitle": "EU server location",
-    "explore": "Explore",
-    "legal": "Legal",
+    "social": "Sessionplan on social media",
+    "linkedin": "Sessionplan on LinkedIn",
+    "youtube": "Sessionplan on YouTube",
+    "product": "Product",
+    "planner": "Agenda planner",
+    "resources": "Resources",
+    "project": "Project",
+    "videoTutorials": "Video tutorials",
+    "sourceCode": "Source code",
+    "github": "Sessionplan on GitHub",
+    "openSourceShort": "Open source",
     "support": "Support",
     "supportDescription": "Sessionplan is free to use and run without profit – and that is great! If you would like to help keep the servers running, you can buy me a coffee here.",
     "supportLink": "Support on Ko-fi",
-    "freeOpenSource": "100% free · Open Source"
+    "trustHeading": "Why you can trust Sessionplan",
+    "gdprCompliantText": "Your data stay with you by default.",
+    "hostedInEuText": "Sessionplan’s servers are located in Germany.",
+    "openSourceText": "The source code is publicly available on GitHub."
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -95,9 +101,10 @@
     },
     "actions": {
       "addBlock": "New block",
+      "appendBlock": "New block at the end, ready to name",
       "addGroup": "New group",
       "addBreakout": "New breakout",
-      "addBlockOfType": "Block by type (sidebar order)",
+      "addBlockOfType": "Block by category (sidebar order)",
       "focusTitle": "Edit title",
       "focusDescription": "Edit description",
       "openDate": "Choose date",
@@ -115,7 +122,6 @@
   },
   "settings": {
     "sectionTitle": "Settings",
-    "language": "Language",
     "truncateDescription": "Truncate descriptions",
     "playModeSounds": "Audio notifications",
     "timeVisualizationStrip": "Show time visualization",
@@ -134,7 +140,7 @@
     "aiTabAgentShort": "Agent",
     "aiSchemaLink": "Open import schema",
     "aiApiSkillLink": "API docs (HTTP usage without MCP)",
-    "aiOpenCustomGpt": "Open Sessionplan in ChatGPT",
+    "aiOpenCustomGpt": "Add Sessionplan to ChatGPT",
     "aiPromptLabel": "Copy prompt",
     "aiCopyPrompt": "Copy prompt",
     "aiPromptCopied": "Prompt copied",
@@ -153,12 +159,15 @@
     "aiResponseError": "The response is not valid Sessionplan JSON. Check the schema and try again.",
     "aiConnectIntro": "Create a session and get the finished link directly in your AI tool.",
     "aiConnectClaudeTitle": "Claude",
-    "aiConnectClaudeDescription": "Run these two commands in Claude to install the Sessionplan plugin:",
-    "aiConnectClaudeRepoLink": "View repo",
-    "aiConnectClaudeExample": "Then ask Claude something like: \"{{prompt}}\"",
-    "aiConnectClaudePromptExample": "Build a 30-minute sprint retrospective and give me the Sessionplan link.",
+    "aiConnectClaudeDescription": "Install the Sessionplan plugin in one click from the official Claude plugin directory – for claude.ai and the Claude desktop app.",
+    "aiConnectClaudeStoreLink": "Add Sessionplan to Claude",
+    "aiConnectClaudeCodeToggle": "Using Claude Code?",
+    "aiConnectClaudeCodeDescription": "Run these two commands in Claude Code:",
+    "aiConnectClaudeRepoLink": "Source code on GitHub",
+    "aiConnectExample": "Then ask ChatGPT or Claude something like: \"{{prompt}}\"",
+    "aiConnectPromptExample": "Build a 30-minute sprint retrospective and give me the Sessionplan link.",
     "aiConnectChatgptTitle": "ChatGPT",
-    "aiConnectChatgptDescription": "Open the Sessionplan plugin in ChatGPT. ChatGPT builds your session and gives you the finished link.",
+    "aiConnectChatgptDescription": "Add the Sessionplan plugin to ChatGPT once. ChatGPT then builds your session and gives you the finished link.",
     "aiConnectMcpDocsLink": "Technical details of the MCP interface",
     "aiAgentIntro": "Use a coding agent (e.g. Codex, Claude Code, or an IDE skill)? Hand it this instruction and it will produce a clickable Sessionplan link for you.",
     "aiAgentBriefingLabel": "Agent instruction",
@@ -185,7 +194,7 @@
       "type": "Type",
       "title": "Title",
       "breakoutGroup": "Breakout group",
-      "people": "Persons",
+      "people": "Cast",
       "material": "Material",
       "notes": "Notes",
       "total": "Total: {{count}} min",
@@ -203,18 +212,12 @@
     "learnMore": "Learn more about [Author] →"
   },
   "sidebar": {
-    "blockTypes": "Block Types",
-    "addType": "Create new type",
-    "editType": "Edit type",
-    "editTypeDescription": "Change the name and color of this block type.",
-    "deleteTypeTitle": "Delete type?",
-    "deleteTypeConfirm": "This block type will be permanently deleted. Blocks already using it will lose their type.",
-    "persons": "Persons",
+    "blockTypes": "Categories",
+    "addType": "Create new category",
+    "editType": "Edit category",
+    "persons": "Cast",
     "addPerson": "Add person",
     "editPerson": "Edit person",
-    "editPersonDescription": "Change the name and color of this person.",
-    "deletePersonTitle": "Delete person?",
-    "deletePersonConfirm": "This person will be permanently deleted and removed from all assigned blocks.",
     "library": "Library",
     "blockTemplates": "Block Templates",
     "sessionTemplates": "Session Templates",
@@ -222,13 +225,12 @@
     "breakout": "Breakout",
     "addBreakout": "Add breakout",
     "dragAndDrop": "Drag & Drop Timeline",
-    "more": "More",
     "modify": "Modify",
     "color": "Color",
-    "customColor": "Custom color",
-    "previewPlaceholder": "—"
+    "customColor": "Custom color"
   },
   "actions": {
+    "undo": "Undo",
     "menu": "Actions",
     "move": "Reorder block",
     "expand": "Expand",
@@ -236,7 +238,41 @@
     "editDetails": "Edit details",
     "duplicate": "Duplicate",
     "saveToLibrary": "Save to library",
-    "delete": "Delete"
+    "delete": "Delete",
+    "convert": {
+      "block-to-group": "Convert to group",
+      "group-to-breakout": "Convert to breakout",
+      "breakout-to-group": "Convert to group",
+      "dissolve_group": "Ungroup",
+      "dissolve_breakout": "Dissolve breakout"
+    },
+    "convertBlocked": {
+      "containsBreakout": "Already contains a breakout",
+      "severalRoomsFilled": "Several rooms have content"
+    },
+    "converted": {
+      "block-to-group": "Converted to group",
+      "group-to-breakout": "Converted to breakout",
+      "breakout-to-group": "Converted to group",
+      "dissolve_group": "Group dissolved",
+      "dissolve_breakout": "Breakout dissolved"
+    },
+    "deleted": {
+      "block": "Block deleted",
+      "group": "Group deleted",
+      "breakout": "Breakout deleted",
+      "room": "Room removed",
+      "libraryBlock": "Block removed from library",
+      "template": "Template deleted",
+      "blockType": "Category deleted",
+      "person": "Person deleted"
+    }
+  },
+  "formatting": {
+    "bold": "Bold (Ctrl/Cmd+B)",
+    "italic": "Italic (Ctrl/Cmd+I)",
+    "link": "Insert link (Ctrl/Cmd+K)",
+    "linkPrompt": "Enter URL:"
   },
   "days": {
     "label": "Day {{index}}",
@@ -256,25 +292,30 @@
     "cancel": "Cancel",
     "emptyDay": "This day is still empty – add a block or drag one here from the sidebar."
   },
+  "units": {
+    "min": "min",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "hoursMinutes": "{{hours}} h {{minutes}} min"
+  },
   "planner": {
     "defaultWorkshopTitle": "New Workshop",
     "titlePlaceholder": "Session Title",
     "menu": "Open menu",
-    "description": "Description",
     "descriptionPlaceholder": "Add description...",
     "datePlaceholder": "Date",
     "startTimePlaceholder": "Start time",
-    "totalMin": "min",
-    "total": "total",
+    "clearDate": "Remove date",
+    "clearStartTime": "Remove start time",
+    "targetDuration": "Target duration",
+    "targetDurationHint": "Target duration, e.g. 1h30, 1:30 or 90 (minutes)",
     "printCredit": "Created with sessionplan.de",
     "share": "Share current state",
     "shareOptions": "Share options",
     "sharedAt": "As of:",
+    "sharedAtTime": "{{time}}",
     "reset": "Clear session",
     "undo": "Undo last change",
-    "newSession": "New session",
-    "shareSuccess": "Link copied to clipboard!",
-    "shareFail": "Copy failed",
     "copyLink": "Copy link",
     "copyLinkCopied": "Link copied",
     "copyEditorLink": "Copy editing link",
@@ -293,7 +334,7 @@
     "editorLinkTrustWarning": "Anyone with this link can edit the plan. Only share it with people you trust.",
     "readOnlyLinkNotice": "Always points to the latest version of the plan (you can't edit this session though).",
     "readOnlyChangesBanner": "Your changes are not synced to the server.",
-    "readOnlyChangesRequest": "Ask the person who sent you the link for the editor link, or create your own local copy.",
+    "readOnlyChangesRequest": "Ask the person who sent you the link for the editor link, or create your own copy.",
     "readOnlyChangesCopy": "Create local copy",
     "legacyLinkNotice": "This older dynamic link permits reading, editing, and deletion. It has no separate read-only link.",
     "copyLinkError": "The link could not be copied. Please try again.",
@@ -327,12 +368,11 @@
     "closeSessionConfirmText": "You have changes that haven't been synced with the dynamic link yet. If you close now, they'll be lost.",
     "closeSessionConfirmAction": "Close anyway",
     "closeSessionConfirmCancel": "Cancel",
-    "conflictReloaded": "Someone else changed this session. Your last edit was not saved.",
+    "escapeCloseConfirmText": "The session stays saved. You can reopen it from the start page at any time.",
+    "escapeCloseConfirmAction": "Close",
     "incomingUpdateBanner": "Simultaneous changes detected.",
     "incomingUpdateHint": "Your changes could not be synchronized.",
     "incomingUpdateAccept": "Load latest version",
-    "incomingUpdateFork": "Save to new link",
-    "incomingUpdateForking": "Creating…",
     "sessionDeletedBanner": "This session was deleted.",
     "sessionDeletedHint": "Your changes can no longer be synced. You can keep them as a local copy.",
     "syncRejectedBanner": "The server rejected this plan.",
@@ -342,14 +382,15 @@
     "unsyncedChangesHintBefore": "Syncing was currently not available (it will be attempted again shortly). If you're experiencing connection issues, you can download your plan ",
     "unsyncedChangesLink": "as a JSON file",
     "unsyncedChangesHintAfter": " so you don't lose any changes.",
+    "permanentLinkTip": "Ideal for working on the plan together.",
     "permanentLinkSyncsNote": "Your plan is automatically saved to the server, the link always reflects the latest version.",
     "exportSuccess": "Session exported",
     "importSuccess": "Session imported",
     "importFailed": "Import failed: Invalid file",
+    "dropJsonToImport": "Drop the JSON file to import the session",
     "savedToBrowser": "All data is stored locally in your browser",
     "startLiveMode": "Start Live Mode",
     "stopLiveMode": "Stop Live Mode",
-    "setDateTime": "Set date and time to start Live Mode",
     "lockDuration": "Lock (set target duration)",
     "unlockDuration": "Unlock (enable auto-update)"
   },
@@ -360,7 +401,7 @@
     "titlePlaceholder": "Block title",
     "groupTitlePlaceholder": "Group title",
     "breakoutTitlePlaceholder": "Breakout title",
-    "typePlaceholder": "Choose type",
+    "typePlaceholder": "Choose category",
     "copy": "(copy)",
     "count_one": "{{count}} block",
     "count_other": "{{count}} blocks",
@@ -372,24 +413,36 @@
     "noBlocksInGroup": "No items in this group yet",
     "dragHereGroup": "Drag blocks or breakouts here or use the buttons below",
     "room": "Room",
+    "renameRoom": "Rename room",
     "buffer_one": "{{count}} minute buffer",
     "buffer_other": "{{count}} minutes buffer",
     "overtime_one": "{{count}} minute over",
     "overtime_other": "{{count}} minutes over",
-    "lockStartTime": "Start time is fixed – click to remove",
     "unlockStartTime": "Remove fixed start time"
   },
   "dialog": {
     "automaticDuration": "Automatically calculated duration – click to edit",
     "edit": "Edit",
-    "editGroup": "Edit group",
-    "editBreakout": "Edit breakout",
-    "editBlock": "Edit block",
+    "editItem": "Edit {{type}}",
+    "changeType": "Change type",
+    "itemType": {
+      "block": "block",
+      "group": "group",
+      "breakout": "breakout"
+    },
+    "itemTypeOption": {
+      "block": "Block",
+      "group": "Group",
+      "breakout": "Breakout"
+    },
     "title": "Title",
-    "blockType": "Block type",
-    "selectType": "Select type",
+    "blockType": "Category",
+    "selectType": "Select category",
     "rooms": "Number of rooms",
     "sameInAllRooms": "Same in all rooms",
+    "sameInAllRoomsShort": "same",
+    "addRoom": "Add room",
+    "removeRoom": "Remove room",
     "duration": "Duration (minutes)",
     "lockManual": "Fixed",
     "lockFree": "Flexible",
@@ -398,11 +451,10 @@
     "lockDuration": "Lock (manual input)",
     "autoCalculated": "Automatically calculated from content.",
     "fixedStartTime": "Start Time",
-    "fixedStartTimeHint": "This block starts at a fixed time.",
     "clearFixedStartTime": "Remove fixed time",
     "fixedStartTimeActive": "Fixed",
     "lockStartTime": "Set a fixed start time",
-    "persons": "Persons",
+    "persons": "Cast",
     "notes": "Notes",
     "notesPlaceholder": "Notes about this block...",
     "addNotes": "Add notes",
@@ -441,22 +493,75 @@
     "indicatorHelp": "Drag or use arrow keys to scroll, click the track to center on a position",
     "indicatorValue": "Visible range: {{start}}–{{end}}"
   },
-  "restore": {
-    "title": "Last local version found",
-    "description": "Would you like to restore your last saved session?",
-    "action": "Restore",
-    "success": "Last session restored",
-    "notFound": "No restorable session found"
-  },
   "errors": {
-    "notFound": "Page not found",
-    "notFoundDesc": "The requested page does not exist or has been moved.",
-    "backHome": "Back to home",
-    "oops": "Oops!",
+    "notFound": "This page doesn't exist",
+    "notFoundDesc": "Maybe the address has a typo, or the page has moved. Your next workshop doesn't have to wait.",
     "somethingWrong": "Something went wrong",
     "reload": "Reload page",
     "toHome": "Go to home",
-    "stackTrace": "Stack trace (development only)"
+    "stackTrace": "Stack trace (development only)",
+    "hintsTitle": "Possible reasons",
+    "createPlan": "Create plan",
+    "myPlans": "My plans",
+    "retry": "Try again",
+    "somethingWrongDesc": "Sorry about that. An unexpected error stopped the page. Reload it – usually everything is back afterwards.",
+    "link": {
+      "openStored": "Open saved link",
+      "storedAvailable": "Good news: this browser knows the full link from “My plans”.",
+      "missingKey": {
+        "title": "Part of this link is missing",
+        "description": "Your plan is encrypted. The key is in the link after the # sign – and that part is missing. Without it, nobody can open the plan, not even us.",
+        "hints": [
+          "Messengers and email apps sometimes cut off the part after the #.",
+          "Copy the full link again.",
+          "Did someone send you the link? Ask them to send it again."
+        ]
+      },
+      "invalidKey": {
+        "title": "This key doesn't fit",
+        "description": "The plan exists, but the key in the link doesn't belong to it. The link was probably changed while copying.",
+        "hints": [
+          "Copy the full link again, without changes.",
+          "Did someone send you the link? Ask them to send it again."
+        ]
+      },
+      "notFound": {
+        "title": "This plan is gone",
+        "description": "There is no plan at this link. It was deleted, or the link is incomplete.",
+        "hints": [
+          "Whoever creates a dynamic link can delete it at any time.",
+          "Check that the full link was copied."
+        ]
+      },
+      "unreadable": {
+        "title": "This link is broken",
+        "description": "The plan is stored in the link itself, but part of it got lost. We can't read it like this.",
+        "hints": [
+          "Copy the full link again.",
+          "Does the link come from a chat or an AI? Have it created again."
+        ]
+      },
+      "offline": {
+        "title": "You're offline",
+        "description": "Sessionplan needs a connection to load this shared plan. As soon as you're back online, we'll load it automatically.",
+        "hints": []
+      },
+      "network": {
+        "title": "The plan isn't getting through",
+        "description": "The connection to the server dropped. Your link is fine – try again in a moment.",
+        "hints": []
+      },
+      "server": {
+        "title": "The server is taking a break",
+        "description": "The server can't be reached right now. Your link is fine – try again in a moment.",
+        "hints": []
+      },
+      "timeout": {
+        "title": "This is taking too long",
+        "description": "The plan took too long to load. Your link is fine – try again.",
+        "hints": []
+      }
+    }
   },
   "loading": "Loading...",
   "emptyState": {
@@ -479,11 +584,31 @@
   "sessionHistory": {
     "title": "Your sessions",
     "lastEdited": "Last edited",
-    "localBadge": "Local",
-    "dynamicBadge": "Shared",
-    "unavailable": "Dynamic link unavailable",
+    "kind": {
+      "local": {
+        "label": "Local session",
+        "description": "Saved only in this browser. Others can see it only after you share it."
+      },
+      "dynamicEdit": {
+        "label": "Dynamic link · Can edit",
+        "description": "You can change and delete this plan. Everyone with the link sees your changes."
+      },
+      "dynamicView": {
+        "label": "Dynamic link · View only",
+        "description": "You always see the latest version but can't change it."
+      },
+      "legacy": {
+        "label": "Older dynamic link",
+        "description": "Anyone with this link can view, edit and delete the plan."
+      },
+      "unavailable": {
+        "label": "Dynamic link unavailable",
+        "description": "This plan was deleted from the server. You can hide this entry."
+      }
+    },
+    "changedSinceLastOpen": "Changed since you last opened it",
+    "recentlyOpened": "Last worked on",
     "untitled": "Untitled",
-    "reopen": "Open",
     "hide": "Hide",
     "deleteServer": "Delete",
     "deleteConfirmTitle": "Delete dynamic link?",
@@ -499,14 +624,13 @@
     "hideAllConfirmAction": "Hide all",
     "relative": {
       "justNow": "Just now",
-      "minutes": "{{count}} min. ago",
-      "hours": "{{count}} hr. ago",
+      "minutes": "{{count}} min ago",
+      "hours": "{{count}} h ago",
       "yesterday": "Yesterday",
       "days": "{{count}} days ago"
     },
     "itemsCount_one": "{{count}} block",
     "itemsCount_other": "{{count}} blocks",
-    "minutes": "{{count}} min.",
     "daysCount_one": "{{count}} day",
     "daysCount_other": "{{count}} days"
   },

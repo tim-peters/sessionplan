@@ -144,6 +144,56 @@ export const removeItemFromTree = (
 };
 
 /**
+ * Moves an item to `targetIndex` among the top-level items (`targetParentId`
+ * null) or the children of `targetParentId`, at the end when no index is
+ * given. Returns null when the item is not in the tree. Group durations are
+ * left to the caller.
+ */
+export const moveItemInTree = (
+  items: WorkshopItem[],
+  itemId: string,
+  targetParentId: string | null,
+  targetIndex?: number,
+  additionalUpdates?: Partial<WorkshopItem>,
+): { items: WorkshopItem[]; movedItem: WorkshopItem } | null => {
+  let movedItem: WorkshopItem | null = null;
+
+  const removeItem = (list: WorkshopItem[]): WorkshopItem[] => {
+    const result: WorkshopItem[] = [];
+    for (const item of list) {
+      if (item.id === itemId) {
+        movedItem = item;
+        continue;
+      }
+      result.push(item.children ? { ...item, children: removeItem(item.children) } : item);
+    }
+    return result;
+  };
+
+  const itemsWithoutMoved = removeItem(items);
+  if (!movedItem) return null;
+  const placed: WorkshopItem = additionalUpdates ? { ...movedItem, ...additionalUpdates } : movedItem;
+
+  if (targetParentId === null) {
+    const next = [...itemsWithoutMoved];
+    next.splice(targetIndex ?? next.length, 0, placed);
+    return { items: next, movedItem: placed };
+  }
+
+  const addToParent = (list: WorkshopItem[]): WorkshopItem[] =>
+    list.map((item) => {
+      if (item.id === targetParentId && item.children) {
+        const children = [...item.children];
+        children.splice(targetIndex ?? children.length, 0, placed);
+        return { ...item, children };
+      }
+      return item.children ? { ...item, children: addToParent(item.children) } : item;
+    });
+
+  return { items: addToParent(itemsWithoutMoved), movedItem: placed };
+};
+
+/**
  * Gets the index of an item in a flat list
  */
 export const getItemIndex = (items: WorkshopItem[], id: string): number => {
@@ -182,6 +232,73 @@ export const calculateBreakoutDuration = (item: WorkshopItem): number => {
   
   // Return the maximum duration across all lanes
   return Math.max(...laneDurations, 0);
+};
+
+/** Nothing would be lost without it: no title, notes, material, people or content. */
+export const isBlankItem = (item: WorkshopItem): boolean =>
+  !item.title.trim() &&
+  !item.notes?.trim() &&
+  !item.material?.trim() &&
+  !item.personIds?.length &&
+  !item.children?.length;
+
+/** Whether a breakout room has blocks or assigned people. */
+export const isBreakoutLaneFilled = (item: WorkshopItem, laneIndex: number): boolean =>
+  !!item.children?.some((child) => (child.laneIndex ?? 0) === laneIndex) ||
+  !!item.lanePersons?.[laneIndex]?.length;
+
+/** The custom name of a breakout room, or undefined when it shows its default "Room N". */
+export const getRoomName = (item: WorkshopItem, laneIndex: number): string | undefined =>
+  item.laneNames?.[laneIndex]?.trim() || undefined;
+
+/**
+ * The update that renames a breakout room; an empty name returns it to its default.
+ * Undefined when nothing changes.
+ */
+export const renameBreakoutLane = (
+  item: WorkshopItem,
+  laneIndex: number,
+  name: string,
+): Pick<WorkshopItem, 'laneNames'> | undefined => {
+  const trimmed = name.trim();
+  if (trimmed === (getRoomName(item, laneIndex) ?? '')) return undefined;
+  const { [laneIndex]: _previous, ...others } = item.laneNames ?? {};
+  return { laneNames: trimmed ? { ...others, [laneIndex]: trimmed } : others };
+};
+
+/**
+ * The updates that remove one room of a breakout: its blocks go with it, and the
+ * rooms after it (their blocks, assigned people and names) move up by one.
+ */
+export const removeBreakoutLane = (
+  item: WorkshopItem,
+  laneIndex: number,
+): Pick<WorkshopItem, 'lanes' | 'children' | 'lanePersons' | 'laneNames'> => {
+  const lanes = item.lanes || DEFAULT_LANES;
+  const shift = (index: number) => (index > laneIndex ? index - 1 : index);
+
+  const children = item.children
+    ?.filter((child) => (child.laneIndex ?? 0) !== laneIndex)
+    .map((child) => {
+      const index = child.laneIndex ?? 0;
+      return index > laneIndex ? { ...child, laneIndex: shift(index) } : child;
+    });
+
+  const shiftLaneMap = <T>(map: Record<number, T> | undefined) =>
+    map
+      ? Object.fromEntries(
+          Object.entries(map)
+            .filter(([index]) => Number(index) !== laneIndex)
+            .map(([index, value]) => [shift(Number(index)), value]),
+        )
+      : undefined;
+
+  return {
+    lanes: lanes - 1,
+    children,
+    lanePersons: shiftLaneMap(item.lanePersons),
+    laneNames: shiftLaneMap(item.laneNames),
+  };
 };
 
 /**
@@ -256,24 +373,26 @@ export const createNewBreakout = (t: TFunction): Omit<WorkshopItem, 'id'> => ({
   sameInAllBreakouts: false,
 });
 
-const NEW_ITEM_FACTORIES = { block: createNewBlock, group: createNewGroup, breakout: createNewBreakout };
-
-export const createNewItem = (type: WorkshopItem['type'], t: TFunction): Omit<WorkshopItem, 'id'> =>
-  NEW_ITEM_FACTORIES[type](t);
-
 const copyWithNewIds = (item: WorkshopItem): WorkshopItem => ({
   ...item,
   id: generateId(),
   ...(item.children ? { children: item.children.map(copyWithNewIds) } : {}),
 });
 
+const withoutPersons = ({ personIds: _personIds, lanePersons: _lanePersons, ...item }: WorkshopItem): WorkshopItem => ({
+  ...item,
+  ...(item.children ? { children: item.children.map(withoutPersons) } : {}),
+});
+
 /**
  * The item a library entry creates, whether it is clicked or dragged. Keeps all
  * of its settings, gives every nested item its own ID so that an entry can be
- * added repeatedly, and leaves the room to the place it is dropped in.
+ * added repeatedly, and leaves the room to the place it is dropped in. Persons
+ * belong to the plan the entry was saved from, so their assignments are dropped
+ * at every depth.
  */
 export const createItemFromLibrary = (libraryItem: WorkshopItem): Omit<WorkshopItem, 'id'> => {
-  const { id: _id, laneIndex: _laneIndex, ...item } = copyWithNewIds(libraryItem);
+  const { id: _id, laneIndex: _laneIndex, ...item } = copyWithNewIds(withoutPersons(libraryItem));
   return item;
 };
 
@@ -292,9 +411,6 @@ export const createDuplicateOf = (item: WorkshopItem, t: TFunction): Omit<Worksh
   const { id: _id, ...copy } = copyWithNewIds(withoutFixedStartTimes(item));
   return { ...copy, title: `${item.title} ${t('block.copy')}` };
 };
-
-/** Reads a duration from a number input: empty, invalid and negative input all become 0. */
-export const parseDuration = (value: string): number => Math.max(0, parseInt(value) || 0);
 
 const hasNegativeDuration = (items: WorkshopItem[] | null | undefined): boolean =>
   !!items?.some((item) => item.duration < 0 || hasNegativeDuration(item.children));

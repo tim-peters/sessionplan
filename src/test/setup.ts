@@ -1,12 +1,9 @@
 import "@testing-library/jest-dom";
 import { beforeEach } from "vitest";
 
-// Vite injects this global at build time; in the test environment we provide a
-// fixed string so build metadata references do not throw.
-declare global {
-  var __APP_BUILD__: string;
-}
-globalThis.__APP_BUILD__ ??= "test";
+// Vite injects this global at build time (declared in vite-env.d.ts); in the
+// test environment we provide a fixed number so build metadata references do not throw.
+(globalThis as Record<string, unknown>).__APP_BUILD__ ??= 0;
 
 // jsdom doesn't provide localStorage / sessionStorage unless Node is started
 // with --localstorage-file. Polyfill an in-memory implementation so the app's

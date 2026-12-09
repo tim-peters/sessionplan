@@ -1,6 +1,6 @@
 import { useState, Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { useSortable, SortableContext } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { WorkshopItem, BlockType, Person } from '@/types/workshop';
@@ -8,7 +8,7 @@ import { Plus, SquareSplitHorizontal } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { containerId } from '@/lib/dndConstants';
 import { bindChildActions, bindChildBlockActions, type ChildItemCallbacks } from '@/lib/timelineItemProps';
-import { calculateChildrenDuration, calculateFixedStartGap } from '@/lib/workshopUtils';
+import { calculateChildrenDuration, calculateFixedStartGap, calculateNestedBlockTime } from '@/lib/workshopUtils';
 import { ContainerDurationInput } from './atoms/ContainerDurationInput';
 import { DragHandle } from './atoms/DragHandle';
 import { DurationLockButton } from './atoms/DurationLockButton';
@@ -16,14 +16,16 @@ import { ExpandToggle } from './atoms/ExpandToggle';
 import { ItemStartTime } from './atoms/ItemStartTime';
 import { cn } from '@/lib/utils';
 import { BlockPreview } from './BlockPreview';
-import { useDragDropContext } from '@/hooks/useDragDropContext';
+import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
 import { BlockCard } from './BlockCard';
 import { BreakoutCard } from './BreakoutCard';
 import { PlayState } from '@/lib/playModeUtils';
 import { PersonAvatarList } from './atoms/PersonAvatarList';
 import { ItemActionsMenu } from './ItemActionsMenu';
+import { getItemConversions, type ItemConversionKind } from '@/lib/item-conversions';
 import { GapIndicator } from './atoms/GapIndicator';
 import { BlockTitleInput } from './BlockTitleInput';
+import { ItemHeader } from './atoms/ItemHeader';
 import { useIsLg } from '@/hooks/use-lg';
 import { useHoverHighlightHandlers } from '@/hooks/useHoverHighlight';
 
@@ -38,10 +40,12 @@ interface GroupCardProps extends ChildItemCallbacks {
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
   onEditDetails: () => void;
+  onConvert?: (kind: ItemConversionKind) => void;
   onAddChild?: (type: 'block' | 'group' | 'breakout', laneIndex?: number) => void;
   onAddToChild?: (childId: string, type: 'block' | 'group' | 'breakout', laneIndex?: number) => void;
-  onEditDetailsOnTime?: () => void;
   onCreateBelow?: (item: WorkshopItem) => void;
+  /** Enter in the title while open: a block at the top of this container. */
+  onCreateInside?: (item: WorkshopItem) => void;
   onDeleteAndFocusPrev?: (item: WorkshopItem) => void;
   parentId?: string | null;
   playState?: PlayState;
@@ -59,10 +63,11 @@ export const GroupCard = ({
   onDuplicate,
   onSaveToLibrary,
   onEditDetails,
+  onConvert,
   onAddChild,
   onAddToChild,
-  onEditDetailsOnTime,
   onCreateBelow,
+  onCreateInside,
   onDeleteAndFocusPrev,
   parentId = null,
   playState,
@@ -71,7 +76,8 @@ export const GroupCard = ({
 }: GroupCardProps) => {
   const [isExpanded, setIsExpanded] = useState(true);
   const { t } = useTranslation('common');
-  const { activeParentId: contextActiveParentId } = useDragDropContext();
+  const { activeParentId: contextActiveParentId, isDuplicating = false } = useDragDropContext();
+  const sortingStrategy = useSortingStrategy();
   const isLg = useIsLg();
   // Cross-highlight with the time-visualization strip: hovering the group's
   // title card brightens the group's line in the strip (same mechanism as
@@ -92,13 +98,15 @@ export const GroupCard = ({
     setNodeRef,
     transform,
     transition,
-    isDragging,
+    isDragging: isDragSource,
   } = useSortable({
     id: item.id,
     data: {
       parentId: parentId,
     },
   });
+  // A copying (Alt) drag leaves the original in place, so it stays visible.
+  const isDragging = isDragSource && !isDuplicating;
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -111,17 +119,18 @@ export const GroupCard = ({
   const startTimeProps = {
     isFixed: !!item.fixedStartTime,
     onUnlock: () => onUpdate({ fixedStartTime: undefined }),
-    onEdit: onEditDetailsOnTime ?? onEditDetails,
+    onChange: (time: string) => onUpdate({ fixedStartTime: time }),
   };
   const handleToggleDurationLock = () => onUpdate({ durationLocked: !item.durationLocked });
   const { onCalculateChildTime } = childCallbacks;
+  const conversions = onConvert ? getItemConversions(item, parentId !== null) : [];
 
   return (
     <div 
       ref={setNodeRef}
       style={style}
       className={cn(
-        'group-container fade-in -mx-8 my-6 print:mx-0',
+        'group-container fade-in -mx-6 sm:-mx-8 my-6 print:mx-0',
         isDragging && 'opacity-50',
         playState === 'past' && 'is-past',
       )}
@@ -144,7 +153,13 @@ export const GroupCard = ({
           <div className="flex items-start gap-3 pl-2 mt-2 print:pl-0 print:mt-0">
             {/* Mobile: toggle stacked under the drag handle to free horizontal space */}
             <div className="flex flex-col items-start shrink-0 sm:contents print:hidden">
-              <DragHandle label={t('actions.move')} attributes={attributes} listeners={listeners} />
+              <DragHandle
+                label={t('actions.move')}
+                attributes={attributes}
+                listeners={listeners}
+                // Its time row is a little taller than a block's: keep the icon centred on it
+                className="max-sm:[@media(pointer:coarse)]:mt-0"
+              />
               <ExpandToggle isExpanded={isExpanded} onToggle={() => setIsExpanded(!isExpanded)} stacked className="sm:hidden" />
             </div>
 
@@ -157,7 +172,7 @@ export const GroupCard = ({
                   className="flex items-center gap-1"
                   unlockButtonClassName="inline-flex items-center justify-center rounded-md p-1.5 text-primary-text hover:text-foreground transition-colors print:hidden -mr-1"
                   lockIconClassName="h-3 w-3"
-                  timeButtonClassName="text-xs font-medium text-primary-text mr-1 time-badge is-clickable"
+                  timeButtonClassName="text-xs font-medium text-primary-text mr-1 time-badge is-editable"
                 />
               )}
               <div className="flex items-center gap-1 mt-1">
@@ -169,7 +184,7 @@ export const GroupCard = ({
                 />
                 <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-10 h-6" />
               </div>
-            <span className="text-xs text-muted-foreground mr-2">Min.</span>
+            <span className="text-xs text-muted-foreground mr-2">{t('units.min')}</span>
             </div>
 
             {/* Expand/collapse - desktop position */}
@@ -177,47 +192,45 @@ export const GroupCard = ({
 
             {/* Content */}
             <div className="flex-1 min-w-0">
-              {/* Mobile duration - only on mobile */}
-              <div className="sm:hidden flex items-center gap-2 mb-2 text-xs print:flex print:mb-0">
-                {timeDisplay && (
-                  <ItemStartTime
-                    {...startTimeProps}
-                    time={timeDisplay}
-                    className="flex items-center gap-1"
-                    unlockButtonClassName="inline-flex items-center justify-center rounded-md p-1.5 text-primary-text hover:text-foreground transition-colors print:hidden"
-                    lockIconClassName="h-3 w-3"
-                    timeButtonClassName="font-medium text-primary-text time-badge is-clickable"
-                  />
-                )}
-                <div className="flex items-center gap-1">
-                  <DurationLockButton
-                    isLocked={!!item.durationLocked}
-                    onToggle={handleToggleDurationLock}
-                    className="inline-flex items-center justify-center rounded-md p-1.5 text-muted-foreground hover:text-foreground transition-colors print:hidden"
-                    iconClassName="h-3.5 w-3.5"
-                  />
-                  <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-12 h-6 print:w-8" />
-                  <span className="text-muted-foreground">Min.</span>
-                </div>
-              </div>
-              
-              <div className="flex flex-wrap sm:flex-nowrap justify-between gap-2 sm:gap-4 items-start">
-                <div className="w-full sm:w-auto sm:flex-1 min-w-0">
+              <ItemHeader
+                meta={
+                  <div className="flex items-center gap-2 text-xs">
+                    {timeDisplay && (
+                      <ItemStartTime
+                        {...startTimeProps}
+                        time={timeDisplay}
+                        className="flex items-center gap-1"
+                        unlockButtonClassName="inline-flex items-center justify-center rounded-md p-1.5 text-primary-text hover:text-foreground transition-colors print:hidden"
+                        lockIconClassName="h-3 w-3"
+                        timeButtonClassName="font-medium text-primary-text time-badge is-editable"
+                      />
+                    )}
+                    <div className="flex items-center gap-1">
+                      <DurationLockButton
+                        isLocked={!!item.durationLocked}
+                        onToggle={handleToggleDurationLock}
+                        className="inline-flex items-center justify-center rounded-md p-1.5 text-muted-foreground hover:text-foreground transition-colors print:hidden"
+                        iconClassName="h-3.5 w-3.5"
+                      />
+                      <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-12 h-6 print:w-8" />
+                      <span className="text-muted-foreground">{t('units.min')}</span>
+                    </div>
+                  </div>
+                }
+                title={
                   <BlockTitleInput
                     item={item}
                     onUpdate={onUpdate}
-                    onCreateBelow={onCreateBelow}
+                    onCreateBelow={isExpanded ? onCreateInside : onCreateBelow}
                     onDeleteAndFocusPrev={onDeleteAndFocusPrev}
                     placeholderKey="block.groupTitlePlaceholder"
                     onClick={(e) => e.stopPropagation()}
                   />
-                </div>
-                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
-                  {/* Group type label - mobile: text flush with the title above */}
-                  <span
-                    className="inline-block -ml-2 sm:ml-0 text-xs px-2 py-0.5 rounded-full font-medium bg-block-group-bg text-block-group-foreground"
-                  >
-                    Gruppe
+                }
+                extra={
+                  // Mobile: pill text flush with the title above
+                  <span className="inline-block -ml-2 sm:ml-0 text-xs px-2 py-0.5 rounded-full font-medium bg-block-group-bg text-block-group-foreground">
+                    {t('sidebar.group')}
                     {totalBlocks > 0 && (
                       <>
                         {' • '}
@@ -225,20 +238,20 @@ export const GroupCard = ({
                       </>
                     )}
                   </span>
-
-                  {/* Persons */}
-                  <PersonAvatarList personIds={item.personIds || []} persons={persons} />
-                  
-                  {/* Actions - always pinned to the right edge */}
+                }
+                persons={<PersonAvatarList personIds={item.personIds || []} persons={persons} />}
+                actions={
                   <ItemActionsMenu
                     onEditDetails={onEditDetails}
                     onDuplicate={onDuplicate}
                     onSaveToLibrary={onSaveToLibrary}
+                    conversions={conversions}
+                    onConvert={onConvert}
                     onDelete={onDelete}
-                    className="ml-auto"
                   />
-                </div>
-              </div>
+                }
+                classNames={{ meta: 'sm:hidden print:block print:mb-0' }}
+              />
 
               <BlockPreview notes={item.notes} material={item.material} showFullText={showFullPreviewText} onUpdate={onUpdate} />
             </div>
@@ -251,7 +264,7 @@ export const GroupCard = ({
         <div 
           ref={setDroppableRef}
           className={cn(
-            'group-children-area pt-6 pb-4 px-8 print:px-0 print:pr-1',
+            'group-children-area pt-6 pb-4 px-[1.375rem] sm:px-8 print:px-0 print:pr-1',
             'border-2 border-dashed border-block-group/60 border-t-0 rounded-b-lg  print:border-gray-200',
             'bg-block-group-bg',
             playState === 'current' && 'border-primary',
@@ -262,7 +275,7 @@ export const GroupCard = ({
           {item.children && item.children.length > 0 ? (
             <SortableContext
               items={item.children.map(c => c.id)}
-              strategy={verticalListSortingStrategy}
+              strategy={sortingStrategy}
             >
               <div className="space-y-4">
                 {item.children.map((child, childIndex) => {
@@ -282,6 +295,8 @@ export const GroupCard = ({
                         <BreakoutCard
                           {...childCallbacks}
                           {...bindChildActions(child, childCallbacks)}
+                          onCreateBelow={() => childCallbacks.onCreateBelowChild?.(child.id)}
+                          onCreateInside={() => childCallbacks.onCreateInsideChild?.(child.id)}
                           onCreateBelowChild={undefined}
                           onDeleteChildAndFocusPrev={undefined}
                           item={child}
@@ -289,6 +304,8 @@ export const GroupCard = ({
                           persons={persons}
                           showFullPreviewText={showFullPreviewText}
                           timeDisplay={childTimeDisplay}
+                          // The rooms count from the breakout's own start, not from the group's.
+                          onCalculateChildTime={(breakout, index) => calculateNestedBlockTime(childTimeDisplay, breakout, index)}
                           onAddChild={(type, laneIndex) => onAddToChild?.(child.id, type, laneIndex)}
                           parentId={item.id}
                           playState={childPlayStates?.get(child.id)}

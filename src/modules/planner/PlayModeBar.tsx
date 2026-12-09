@@ -109,7 +109,7 @@ export const PlayModeBar = ({
                     )}
                   />
                 </div>
-                <span className="hidden sm:inline">{t('playMode.remaining')}</span> {Math.round(remaining)} Min.
+                <span className="hidden sm:inline">{t('playMode.remaining')}</span> {t('units.minutes', { count: Math.round(remaining) })}
               </span>
             </>
           )}
@@ -147,7 +147,7 @@ export const PlayModeBar = ({
               title={t('playMode.extend5Min')}
             >
               <ClockPlus className="h-3 w-3" />
-              5 <span className="hidden sm:inline">Min.</span>
+              5 <span className="hidden sm:inline">{t('units.min')}</span>
             </Button>
           )}
           <Button

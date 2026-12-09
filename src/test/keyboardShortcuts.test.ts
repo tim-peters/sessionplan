@@ -6,7 +6,7 @@ import { SHORTCUTS, type ShortcutId } from '@/lib/keyboard-shortcuts';
 
 const options = () => ({
   blockTypes: [],
-  onAddBlock: vi.fn(), onAddGroup: vi.fn(), onAddBreakout: vi.fn(),
+  onAddBlock: vi.fn(), onAppendBlock: vi.fn(), onAddGroup: vi.fn(), onAddBreakout: vi.fn(),
   onAddBlockOfType: vi.fn(), onTogglePlayMode: vi.fn(), onCloseSession: vi.fn(),
   onFocusSessionTitle: vi.fn(), onFocusSessionDescription: vi.fn(),
   onOpenStartTime: vi.fn(), onOpenDate: vi.fn(), onOpenShare: vi.fn(),
@@ -21,6 +21,7 @@ const blockType = { id: 'input', name: 'Input', color: '#000' };
  *  type makes a new registry entry fail to compile until it is covered here. */
 const REGISTRY_CASES: Record<Exclude<ShortcutId, 'showHints'>, [KeyboardEventInit, keyof Options]> = {
   addBlock: [{ key: 'n', code: 'KeyN' }, 'onAddBlock'],
+  appendBlock: [{ key: 'Enter', code: 'Enter' }, 'onAppendBlock'],
   addGroup: [{ key: 'g', code: 'KeyG' }, 'onAddGroup'],
   addBreakout: [{ key: 'b', code: 'KeyB' }, 'onAddBreakout'],
   addBlockOfType: [{ key: '1', code: 'Digit1' }, 'onAddBlockOfType'],
@@ -181,6 +182,23 @@ describe('Space belongs to the focused control', () => {
     event.preventDefault();
     window.dispatchEvent(event);
     expect(callbacks.onTogglePlayMode).not.toHaveBeenCalled();
+  });
+});
+
+describe('Enter outside a field', () => {
+  it('leaves Enter to a focused control, a text field and key repeat', () => {
+    const callbacks = options();
+    renderHook(() => useKeyboardShortcuts(callbacks));
+    const button = document.createElement('button');
+    const input = document.createElement('input');
+    document.body.append(button, input);
+    expect(fireEvent.keyDown(button, { key: 'Enter', code: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: 'Enter', code: 'Enter', repeat: true })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: 'Enter', code: 'Enter', shiftKey: true })).toBe(true);
+    expect(callbacks.onAppendBlock).not.toHaveBeenCalled();
+    button.remove();
+    input.remove();
   });
 });
 

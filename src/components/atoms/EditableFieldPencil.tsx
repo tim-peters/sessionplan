@@ -1,4 +1,4 @@
-import { Pencil } from 'lucide-react';
+import { PencilLine } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface EditableFieldPencilProps {
@@ -24,8 +24,8 @@ interface EditableFieldPencilProps {
  * `visible` class to restore visibility.
  */
 export const EditableFieldPencil = ({ className }: EditableFieldPencilProps) => (
-  <Pencil
+  <PencilLine
     aria-hidden
-    className={cn('editable-field-pencil inline h-3 w-3 shrink-0 text-muted-foreground/70', className)}
+    className={cn('editable-field-pencil inline h-3 w-3 shrink-0 text-muted-foreground', className)}
   />
 );

@@ -26,10 +26,10 @@ export const BlockTypeSelector = ({ blockTypes, selectedId, onUpdate }: BlockTyp
         <Button
           variant="plain"
           size="none"
-          className="flex items-center justify-between rounded-md px-3 py-2 w-auto h-7 text-xs gap-2 border-none bg-muted/50 hover:bg-accent active:bg-accent-active data-[state=open]:bg-accent print:hidden"
+          className="flex items-center justify-between rounded-md px-3 py-2 w-auto h-7 text-xs gap-2 border-none bg-muted/50 hover:bg-accent active:bg-accent-active data-[state=open]:bg-accent"
         >
           <span>{selected ? getBlockTypeName(selected, t) : t('block.typePlaceholder')}</span>
-          <ChevronDown className="h-4 w-4 opacity-50" />
+          <ChevronDown className="h-4 w-4 opacity-50 print:hidden" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="max-h-96 overflow-y-auto bg-popover">

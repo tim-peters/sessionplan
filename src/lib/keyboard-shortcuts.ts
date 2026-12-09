@@ -10,6 +10,7 @@ import { isMacPlatform } from '@/lib/domUtils';
 
 export type ShortcutId =
   | 'addBlock'
+  | 'appendBlock'
   | 'addGroup'
   | 'addBreakout'
   | 'addBlockOfType'
@@ -42,6 +43,7 @@ const DIGIT = 'DIGIT';
 
 export const SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'addBlock', group: 'create', keys: ['N'] },
+  { id: 'appendBlock', group: 'create', keys: ['Enter'] },
   { id: 'addGroup', group: 'create', keys: ['G'] },
   { id: 'addBreakout', group: 'create', keys: ['B'] },
   { id: 'addBlockOfType', group: 'create', keys: [DIGIT] },

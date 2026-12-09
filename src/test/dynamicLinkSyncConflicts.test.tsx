@@ -10,6 +10,7 @@ import { useWorkshop } from '@/hooks/useWorkshop';
 import { LocaleProvider } from '@/contexts/LocaleContext';
 import { createDynamicSecret, decryptWorkshop, encryptWorkshop, type EncryptedWorkshopEnvelope } from '@/lib/dynamicLinkCrypto';
 import { DEBOUNCE_TIMES, POLLING_INTERVALS, SERVER_PUT_RETRY_MS } from '@/lib/timing';
+import { getSessionHistory } from '@/lib/workshopLocalStorage';
 import type { WorkshopItem } from '@/types/workshop';
 import { clearAllStorage, makeWorkshop } from './test-helpers';
 
@@ -230,6 +231,26 @@ describe('Dynamic Link sync', () => {
   });
 
   describe('network problems', () => {
+    it('reports a link without #k= once and does not poll it', async () => {
+      window.history.replaceState(null, '', `/?id=${key}`);
+      const hook = renderHook(() => useWorkshop(), { wrapper: wrapper(`/?id=${key}`) });
+      await tick();
+      expect(hook.result.current.linkError).toBe('missingKey');
+      expect(hook.result.current.sessionUnavailable).toBeNull();
+      expect(hook.result.current.serverKey).toBe(key);
+
+      await tick(POLLING_INTERVALS.IDLE * 3);
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      await tick();
+      expect(server.gets).toBe(0);
+
+      // A corrected link resumes polling without a reload.
+      window.history.replaceState(null, '', `/?id=${key}#k=${encryptionKey}`);
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      await tick();
+      expect(server.gets).toBe(1);
+    });
+
     it('recognises an own PUT whose response got lost, without an extra PUT', async () => {
       const hook = await openSession();
       server.faults.push('lost');
@@ -478,6 +499,21 @@ describe('Dynamic Link sync', () => {
       expect(hasConflict(hook)).toBe(false);
     });
 
+    it('keeps the key of a view-only link opened from the list before the URL changed', async () => {
+      // The data router commits the new URL only after its loaders ran; the
+      // MemoryRouter here never touches window.location, like that window.
+      window.history.replaceState(null, '', '/');
+      const hook = renderHook(() => useWorkshop(), { wrapper: wrapper('/') });
+      const viewHash = `#k=${encryptionKey}`;
+      act(() => hook.result.current.loadSessionFromHistory({
+        id: 'view', title: 'View', createdAt: 0, updatedAt: 0, lastOpenedAt: 0, itemCount: 0, totalDuration: 0,
+        type: 'dynamic', serverKey: key, serverHash: viewHash,
+      }));
+      await tick();
+      expect(hook.result.current.isServerSessionLoaded).toBe(true);
+      expect(getSessionHistory().find((s) => s.serverKey === key)?.serverHash).toBe(viewHash);
+    });
+
     it('syncs edits made while the Dynamic Link was being created', async () => {
       window.history.replaceState(null, '', '/');
       const hook = renderHook(() => useWorkshop(), { wrapper: wrapper('/') });
@@ -530,6 +566,57 @@ describe('Dynamic Link sync', () => {
       await tick(DEBOUNCE_TIMES.SERVER_PUT);
       expect(server.puts).toHaveLength(2);
       expect(hook.result.current.syncFailureReason).toBeNull();
+    });
+  });
+
+  describe('session history remembers the version this browser knows', () => {
+    const seenVersion = (serverKey = key) =>
+      getSessionHistory().find((entry) => entry.serverKey === serverKey)?.seenVersion;
+
+    it('records the version on open, after own saves and after applied live updates', async () => {
+      const hook = await openSession();
+      expect(seenVersion()).toBe(1);
+
+      edit(hook, 'Mine');
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(server.version).toBe(2);
+      expect(seenVersion()).toBe(2);
+
+      await server.foreignWrite('Foreign');
+      await tick(POLLING_INTERVALS.IDLE);
+      expect(localTitle(hook)).toBe('Foreign');
+      expect(seenVersion()).toBe(3);
+    });
+
+    it('does not record a foreign version that is still waiting as a conflict', async () => {
+      const hook = await openSession();
+      edit(hook, 'Mine');
+      await server.foreignWrite('Foreign');
+      await tick(DEBOUNCE_TIMES.SERVER_PUT);
+      expect(hasConflict(hook)).toBe(true);
+      expect(seenVersion()).toBe(1);
+    });
+
+    it('records an own save that completes after leaving the session', async () => {
+      const hook = await openSession();
+      edit(hook, 'Last edit');
+      server.faults.push('hold-response');
+
+      const otherKey = 'B'.repeat(22);
+      const otherSecret = createDynamicSecret();
+      const otherHash = `#k=${otherSecret}&w=${writeCapability}`;
+      window.history.replaceState(null, '', `/?id=${otherKey}${otherHash}`);
+      act(() => hook.result.current.loadSessionFromHistory({
+        id: 'other', title: 'Other', createdAt: 0, updatedAt: 0, lastOpenedAt: 0, itemCount: 0, totalDuration: 0,
+        type: 'dynamic', serverKey: otherKey, serverHash: otherHash,
+      }));
+      await tick();
+      expect(server.puts).toHaveLength(1);
+      expect(seenVersion()).toBe(1);
+
+      server.heldResponses.shift()!();
+      await tick();
+      expect(seenVersion()).toBe(2);
     });
   });
 });

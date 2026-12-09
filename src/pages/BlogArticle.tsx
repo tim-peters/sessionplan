@@ -8,7 +8,7 @@
 
 import { wrapContentTables } from '@/lib/content-html';
 import { useLoaderData, Link } from 'react-router-dom';
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useArticleIntegration, articleAuthorMetadata, authorImage } from '@/integrations/site';
 import { BlogPost } from '@/types/blog';
@@ -35,7 +35,8 @@ const BlogArticle = () => {
     publishAlternates(post.alternates);
   }, [post.alternates, publishAlternates]);
 
-  useArticleIntegration(post.slug);
+  const articleRef = useRef<HTMLElement>(null);
+  useArticleIntegration(post.slug, articleRef);
 
   const canonicalPath = getLocalizedPath(locale, `/blog/${post.slug}`);
   const canonicalUrl = getCanonicalUrl(canonicalPath);
@@ -100,7 +101,7 @@ const BlogArticle = () => {
         structuredData={structuredDataArray}
       />
       <div className="min-h-screen bg-background">
-        <article className="max-w-3xl mx-auto px-6 py-12">
+        <article ref={articleRef} className="max-w-3xl mx-auto px-6 py-12">
           <TemplateHeader
             title={decodeHtmlEntities(post.title)}
             breadcrumbs={[
@@ -109,7 +110,7 @@ const BlogArticle = () => {
             ]}
           />
 
-          <header className="mb-8">
+          <header className="mb-8" data-link-area="meta">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground mb-4 [&>div]:min-w-0 [&_svg]:shrink-0">
               <div className="flex items-center gap-2">
                 <Calendar className="h-4 w-4" />
@@ -151,13 +152,14 @@ const BlogArticle = () => {
           </header>
 
           <div
+            data-link-area="content"
             className="prose prose-md prose-gray dark:prose-invert max-w-none"
             dangerouslySetInnerHTML={{ __html: wrapContentTables(post.content) }}
           />
 
           {/* Author Box */}
           {post.author && (
-            <div className="mt-12 mb-12 p-6 bg-muted/30 rounded-lg border border-border">
+            <div className="mt-12 mb-12 p-6 bg-muted/30 rounded-lg border border-border" data-link-area="author">
               <div className="flex gap-6 items-start">
                 <div className="flex-shrink-0 hidden sm:block">
                   <img 
@@ -209,7 +211,7 @@ const BlogArticle = () => {
               </div>
             </div>
           )}
-              <div className="flex gap-2 flex-wrap">
+              <div className="flex gap-2 flex-wrap" data-link-area="tags">
                 {post.tags && post.tags.length > 0 && post.tags.map((tag) => (
                   <Badge key={tag} variant="secondary">
                     {tag}

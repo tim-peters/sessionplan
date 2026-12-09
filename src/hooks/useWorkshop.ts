@@ -26,6 +26,7 @@ import {
   generateId,
 } from '@/types/workshop';
 import { SessionHistoryEntry } from '@/types/sessionHistory';
+import { applyItemConversion, type ItemConversionKind } from '@/lib/item-conversions';
 import {
   getWorkshopFromHash,
   setWorkshopToHash,
@@ -67,10 +68,12 @@ import {
   updateGroupDurations,
   findItemById,
   findItemAndParent,
+  moveItemInTree,
+  removeBreakoutLane,
 } from '@/lib/workshopUtils';
 import { useWorkshopServerSync } from './useWorkshopServerSync';
 import { useActiveDay } from './useActiveDay';
-import type { SessionUnavailableReason } from '@/lib/workshopServer';
+import type { LinkErrorKind, SessionUnavailableReason } from '@/lib/workshopServer';
 import { DEBOUNCE_TIMES } from '@/lib/timing';
 import { formatTitle } from '@/lib/metaConfig';
 import { getLocaleRoot } from '@/lib/localeUtils';
@@ -78,6 +81,12 @@ import { getLocaleFromPathname } from '@/lib/i18n';
 
 const UNDO_LIMIT = 20;
 const UNDO_COALESCE_MS = 500;
+
+/** A state before a change, and the history key of the change that left it. */
+interface UndoEntry {
+  data: WorkshopData;
+  key: string;
+}
 
 const createWorkshopFromPrefill = (prefillData: WorkshopPrefillData) => {
   const emptyWorkshop = createEmptyWorkshop();
@@ -164,13 +173,18 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
 
   const [sessionNotFound, setSessionNotFound] = useState(false);
   const [sessionUnavailable, setSessionUnavailable] = useState<SessionUnavailableReason | null>(null);
+  // A link opened from the address bar that could not be shown: the planner
+  // renders a full error page instead of the (empty) plan.
+  const [linkError, setLinkError] = useState<LinkErrorKind | null>(null);
 
   const workshopRef = useRef(workshop);
   workshopRef.current = workshop;
 
   const workshopEntryHandledRef = useRef(false);
   const pendingSaveRef = useRef(false);
-  const undoStackRef = useRef<WorkshopData[]>([]);
+  const undoStackRef = useRef<UndoEntry[]>([]);
+  // Makes the history key of a change that offers its own Undo unique.
+  const undoStepSeqRef = useRef(0);
   const redoStackRef = useRef<WorkshopData[]>([]);
   const lastUndoRecordRef = useRef<{ key: string; at: number } | null>(null);
   const recordExternalUpdateRef = useRef<(version: number) => void>(() => {});
@@ -219,13 +233,13 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
     currentSessionIdRef,
     setWorkshop,
     onExternalUpdate,
-    onSessionNotFound: () => setSessionNotFound(true),
-    onSessionUnavailable: (reason) => setSessionUnavailable(reason),
+    onSessionNotFound: (initial) => (initial ? setLinkError('notFound') : setSessionNotFound(true)),
+    onSessionUnavailable: (reason, initial) => (initial ? setLinkError(reason) : setSessionUnavailable(reason)),
   });
 
   const { loadServerSession } = sync;
 
-  const { activeDayId, activeDayRef, setActiveDay, resetDaySelection, showChangedDay } = useActiveDay(
+  const { activeDayId, activeDayRef, setActiveDay, selectDay, resetDaySelection, showChangedDay } = useActiveDay(
     workshop,
     sync.isLoadingFromServer,
   );
@@ -357,11 +371,14 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
 
     // React may invoke state updaters more than once in development. Avoid
     // recording the same immutable state twice in that case.
-    if (undoStackRef.current[undoStackRef.current.length - 1] === previous) return;
+    if (undoStackRef.current.at(-1)?.data === previous) return;
 
-    undoStackRef.current = [...undoStackRef.current.slice(-(UNDO_LIMIT - 1)), previous];
+    undoStackRef.current = [...undoStackRef.current.slice(-(UNDO_LIMIT - 1)), { data: previous, key }];
     lastUndoRecordRef.current = { key, at: now };
   }, []);
+
+  /** A history key no other change shares: the change stays its own undo step, and Undo can address it. */
+  const nextUndoStepKey = useCallback((action: string) => `${action}:${++undoStepSeqRef.current}`, []);
 
   recordExternalUpdateRef.current = (version: number) => {
     recordUndoState(workshopRef.current, `external:${version}`);
@@ -414,8 +431,10 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
   );
 
   const addItem = useCallback(
-    (item: Omit<WorkshopItem, 'id'>, parentId?: string) => {
+    (item: Omit<WorkshopItem, 'id'>, parentId?: string, position: 'start' | 'end' = 'end') => {
       const newItem: WorkshopItem = { ...item, id: generateId() };
+      const withNewItem = (items: WorkshopItem[]) =>
+        position === 'start' ? [newItem, ...items] : [...items, newItem];
 
       setWorkshopState((prev) => {
         const dayId = (parentId && findDayIdOfItem(prev, parentId)) || activeDayRef.current;
@@ -426,7 +445,7 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
             const addToParent = (items: WorkshopItem[]): WorkshopItem[] => {
               return items.map((i) => {
                 if (i.id === parentId) {
-                  return { ...i, children: [...(i.children || []), newItem] };
+                  return { ...i, children: withNewItem(i.children || []) };
                 }
                 if (i.children) {
                   return { ...i, children: addToParent(i.children) };
@@ -436,7 +455,7 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
             };
             updatedItems = addToParent(dayItems);
           } else {
-            updatedItems = [...dayItems, newItem];
+            updatedItems = withNewItem(dayItems);
           }
 
           return updateGroupDurations(updatedItems);
@@ -541,8 +560,10 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
     [withLastModified, activeDayRef],
   );
 
+  /** Returns the history key of the deletion, for an Undo of exactly this step. */
   const deleteItem = useCallback(
-    (id: string) => {
+    (id: string): string => {
+      const stepKey = nextUndoStepKey(`delete:${id}`);
       setWorkshopState((prev) => {
         const findItemType = (items: WorkshopItem[]): string | null => {
           for (const item of items) {
@@ -566,10 +587,34 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
         const next = updateDayItems(prev, dayId, (items) =>
           updateGroupDurations(removeItemFromTree(items, id)),
         );
-        return withLastModified(next);
+        return withLastModified(next, stepKey);
       });
+      return stepKey;
     },
-    [withLastModified, activeDayRef],
+    [withLastModified, activeDayRef, nextUndoStepKey],
+  );
+
+  /** Removes one room of a breakout with its blocks; returns the history key, or null without such a room. */
+  const removeBreakoutRoom = useCallback(
+    (id: string, laneIndex: number): string | null => {
+      const current = workshopRef.current;
+      const dayId = findDayIdOfItem(current, id);
+      const breakout = dayId ? findItemById(getDay(current, dayId).items, id) : null;
+      if (!breakout || breakout.type !== 'breakout') return null;
+
+      const stepKey = nextUndoStepKey(`room-remove:${id}`);
+      setWorkshopState((prev) => {
+        const prevDayId = findDayIdOfItem(prev, id);
+        const item = prevDayId ? findItemById(getDay(prev, prevDayId).items, id) : null;
+        if (!prevDayId || !item) return prev;
+        const next = updateDayItems(prev, prevDayId, (items) =>
+          updateGroupDurations(updateItemInTree(items, id, removeBreakoutLane(item, laneIndex))),
+        );
+        return withLastModified(next, stepKey);
+      });
+      return stepKey;
+    },
+    [withLastModified, nextUndoStepKey],
   );
 
   const reorderItems = useCallback(
@@ -593,57 +638,9 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
         const dayId = findDayIdOfItem(prev, itemId);
         if (!dayId) return prev;
         const dayItems = getDay(prev, dayId).items;
-        let movedItem: WorkshopItem | null = null;
-
-        const removeItem = (items: WorkshopItem[]): WorkshopItem[] => {
-          const result: WorkshopItem[] = [];
-          for (const item of items) {
-            if (item.id === itemId) {
-              movedItem = item;
-              continue;
-            }
-            if (item.children) {
-              const newChildren = removeItem(item.children);
-              result.push({ ...item, children: newChildren });
-            } else {
-              result.push(item);
-            }
-          }
-          return result;
-        };
-
-        const itemsWithoutMoved = removeItem(dayItems);
-
-        if (!movedItem) return prev;
-
-        if (additionalUpdates) {
-          movedItem = { ...movedItem, ...additionalUpdates };
-        }
-
-        let placedItems: WorkshopItem[];
-
-        if (targetParentId === null) {
-          const targetIdx = targetIndex ?? itemsWithoutMoved.length;
-          const newItems = [...itemsWithoutMoved];
-          newItems.splice(targetIdx, 0, movedItem);
-          placedItems = newItems;
-        } else {
-          const addToParent = (items: WorkshopItem[]): WorkshopItem[] => {
-            return items.map((item) => {
-              if (item.id === targetParentId && item.children) {
-                const targetIdx = targetIndex ?? item.children.length;
-                const newChildren = [...item.children];
-                newChildren.splice(targetIdx, 0, movedItem!);
-                return { ...item, children: newChildren };
-              }
-              if (item.children) {
-                return { ...item, children: addToParent(item.children) };
-              }
-              return item;
-            });
-          };
-          placedItems = addToParent(itemsWithoutMoved);
-        }
+        const moved = moveItemInTree(dayItems, itemId, targetParentId, targetIndex, additionalUpdates);
+        if (!moved) return prev;
+        const { items: placedItems, movedItem } = moved;
 
         const updatedItems = updateGroupDurations(placedItems);
 
@@ -656,6 +653,26 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
       });
     },
     [withLastModified],
+  );
+
+  /** Converts or dissolves an item; returns the history key, or null when that is not possible for it. */
+  const convertItem = useCallback(
+    (id: string, kind: ItemConversionKind): string | null => {
+      const current = workshopRef.current;
+      const dayId = findDayIdOfItem(current, id);
+      if (!dayId || !applyItemConversion(getDay(current, dayId).items, id, kind)) return null;
+
+      const stepKey = nextUndoStepKey(`convert:${kind}:${id}`);
+      setWorkshopState((prev) => {
+        const prevDayId = findDayIdOfItem(prev, id);
+        if (!prevDayId) return prev;
+        const converted = applyItemConversion(getDay(prev, prevDayId).items, id, kind);
+        if (!converted) return prev;
+        return withLastModified(updateDayItems(prev, prevDayId, () => converted), stepKey);
+      });
+      return stepKey;
+    },
+    [withLastModified, nextUndoStepKey],
   );
 
   const addBlockType = useCallback(
@@ -690,20 +707,23 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
     [withLastModified],
   );
 
+  /** Returns the history key of the deletion, for an Undo of exactly this step. */
   const deleteBlockType = useCallback(
-    (id: string) => {
+    (id: string): string => {
+      const stepKey = nextUndoStepKey(`block-type-delete:${id}`);
       setWorkshopState((prev) => {
         const blockType = prev.blockTypes.find((bt) => bt.id === id);
         const updated = withLastModified({
           ...prev,
           blockTypes: prev.blockTypes.filter((bt) => bt.id !== id),
-        });
+        }, stepKey);
         if (blockType) {
         }
         return updated;
       });
+      return stepKey;
     },
-    [withLastModified],
+    [withLastModified, nextUndoStepKey],
   );
 
   const addPerson = useCallback(
@@ -734,16 +754,19 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
     [withLastModified],
   );
 
+  /** Returns the history key of the deletion, for an Undo of exactly this step. */
   const deletePerson = useCallback(
-    (id: string) => {
+    (id: string): string => {
+      const stepKey = nextUndoStepKey(`person-delete:${id}`);
       setWorkshopState((prev) =>
         withLastModified({
           ...prev,
           persons: (prev.persons || []).filter((p) => p.id !== id),
-        }),
+        }, stepKey),
       );
+      return stepKey;
     },
-    [withLastModified],
+    [withLastModified, nextUndoStepKey],
   );
 
   const loadWorkshop = useCallback((data: WorkshopData) => {
@@ -798,7 +821,7 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
   }, [withLastModified]);
 
   const undo = useCallback(() => {
-    const previous = undoStackRef.current.pop();
+    const previous = undoStackRef.current.pop()?.data;
     if (!previous) return false;
 
     redoStackRef.current = [...redoStackRef.current.slice(-(UNDO_LIMIT - 1)), workshopRef.current];
@@ -810,11 +833,20 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
     return true;
   }, [markDirty, showChangedDay]);
 
+  /**
+   * Undoes the change with this history key, but only while it is the latest
+   * one: an Undo offered for one change never takes back a later one.
+   */
+  const undoStep = useCallback(
+    (stepKey: string) => undoStackRef.current.at(-1)?.key === stepKey && undo(),
+    [undo],
+  );
+
   const redo = useCallback(() => {
     const next = redoStackRef.current.pop();
     if (!next) return false;
 
-    undoStackRef.current = [...undoStackRef.current.slice(-(UNDO_LIMIT - 1)), workshopRef.current];
+    undoStackRef.current = [...undoStackRef.current.slice(-(UNDO_LIMIT - 1)), { data: workshopRef.current, key: 'redo' }];
     lastUndoRecordRef.current = null;
     showChangedDay(workshopRef.current, next);
     setWorkshopState(next);
@@ -895,6 +927,7 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
     days,
     activeDayId,
     setActiveDay,
+    selectDay,
     addDay,
     duplicateDay,
     removeDay,
@@ -905,8 +938,10 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
     insertItemAfter,
     updateItem,
     deleteItem,
+    removeBreakoutRoom,
     reorderItems,
     moveItem,
+    convertItem,
     addBlockType,
     updateBlockType,
     deleteBlockType,
@@ -921,9 +956,14 @@ export const useWorkshop = (prefillData?: WorkshopPrefillData) => {
     clearSessionNotFound: () => setSessionNotFound(false),
     sessionUnavailable,
     clearSessionUnavailable: () => setSessionUnavailable(null),
+    linkError,
+    clearLinkError: () => setLinkError(null),
     undo,
+    undoStep,
     redo,
     canUndo: undoStackRef.current.length > 0,
+    /** History key of the latest change that can be undone. */
+    latestUndoKey: undoStackRef.current.at(-1)?.key ?? null,
     serverKey: sync.serverKey,
     canEditServerSession: sync.canEditServerSession,
     isLegacyServerSession: sync.isLegacyServerSession,

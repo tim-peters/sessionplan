@@ -23,6 +23,13 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, createEvent, act } from '@testing-library/react';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
+
+vi.mock('react-i18next', async () => {
+  const { default: de } = await import('../../public/locales/de/common.json');
+  const t = (key: string) =>
+    key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], de) ?? key;
+  return { useTranslation: () => ({ t }) };
+});
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/primitives/dialog';
 
 /** Minimal stateful harness so onChange can update the value via React. */

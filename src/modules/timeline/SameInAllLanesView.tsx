@@ -1,11 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext } from '@dnd-kit/sortable';
 import { WorkshopItem, BlockType, Person } from '@/types/workshop';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/primitives/button';
 import { BlockCard } from './BlockCard';
 import { GapIndicator } from './atoms/GapIndicator';
-import { useDragDropContext } from '@/hooks/useDragDropContext';
+import { useDragDropContext, useSortingStrategy } from '@/hooks/useDragDropContext';
 import { useIsLg } from '@/hooks/use-lg';
 import { cn } from '@/lib/utils';
 import type { PlayState } from '@/lib/playModeUtils';
@@ -31,6 +31,7 @@ export const SameInAllLanesView = ({
 }: SameInAllLanesViewProps) => {
   const { t } = useTranslation('common');
   const { activeId } = useDragDropContext();
+  const sortingStrategy = useSortingStrategy();
   const isLg = useIsLg();
 
   const isAnyBlockBeingDragged = activeId !== null;
@@ -40,13 +41,18 @@ export const SameInAllLanesView = ({
     ) || [];
   const lane0Duration = lane0Children.reduce((sum, child) => sum + child.duration, 0);
   const diff = item.duration - lane0Duration;
+  // Empty: the whole room adds a block on click; the hover shows on its add button.
+  const addOnRoomClick = onAddChild && lane0Children.length === 0;
 
   return (
-    <div className={cn('-m-4 p-4 rounded-b-lg')}>
+    <div
+      onClick={addOnRoomClick ? () => onAddChild('block', 0) : undefined}
+      className={cn('-m-4 p-4 rounded-b-lg', addOnRoomClick && 'group/room cursor-pointer')}
+    >
       {item.children && item.children.length > 0 ? (
         <SortableContext
           items={lane0Children.map((c) => c.id)}
-          strategy={verticalListSortingStrategy}
+          strategy={sortingStrategy}
         >
           <div className="space-y-2">
             {lane0Children.map((child) => {
@@ -117,6 +123,7 @@ export const SameInAllLanesView = ({
             className={cn(
               'w-full gap-2 text-xs hover:text-foreground',
               item.children.length > 0 ? 'text-muted-foreground' : 'text-foreground',
+              addOnRoomClick && 'group-hover/room:bg-accent',
             )}
             onClick={(e) => {
               e.stopPropagation();

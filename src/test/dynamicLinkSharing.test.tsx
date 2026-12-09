@@ -68,7 +68,7 @@ describe('consistent sharing controls', () => {
     device.mobile = true; render(<HeaderActionButtons {...baseProps()} />);
     fireEvent.click(shareButton());
     await waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(readerUrl));
-    fireEvent.click(screen.getByRole('switch', { name: 'planner.allowEditing' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'planner.allowEditing' }));
     fireEvent.click(shareButton());
     await waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(editorUrl));
   });

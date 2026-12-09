@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Button } from '@/components/primitives/button';
 import { useTranslation } from 'react-i18next';
 import { FormattedTextField } from '@/components/atoms/FormattedTextField';
@@ -13,13 +14,18 @@ interface WorkshopDescriptionProps {
   date?: string | null;
   startTime?: string | null;
   onAddStartTimeClick?: () => void;
+  /** Touch devices: sets the start time picked in the native picker. */
+  onStartTimePick?: (time: string) => void;
   showFullText?: boolean;
   onUpdate?: (desc: string) => void;
 }
 
-export const WorkshopDescription = ({ description, date, startTime, onAddStartTimeClick, showFullText = false, onUpdate }: WorkshopDescriptionProps) => {
+export const WorkshopDescription = ({ description, date, startTime, onAddStartTimeClick, onStartTimePick, showFullText = false, onUpdate }: WorkshopDescriptionProps) => {
   const { t } = useTranslation('common');
   const { withHint, hintAttrs } = useShortcutLabels();
+  // Touch: the badge stays while its picker is open, even once the first picked time applied.
+  const [pickingStartTime, setPickingStartTime] = useState(false);
+  const showEmptyStartTime = !startTime || pickingStartTime;
   const {
     previewRef,
     editing,
@@ -31,15 +37,20 @@ export const WorkshopDescription = ({ description, date, startTime, onAddStartTi
 
   return (
     <div className="flex flex-col sm:flex-row items-start gap-2">
-      {(date || !startTime) && (
+      {(date || showEmptyStartTime) && (
         <div className="flex flex-row items-center sm:flex-col sm:items-stretch gap-2 sm:gap-0.5 shrink-0 mt-0.5 md:w-[6rem] md:-ml-[8rem] md:mr-8 md:text-right">
           {date && (
           <span className="text-sm text-muted-foreground whitespace-nowrap">
             {new Date(date + 'T00:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
           </span>
           )}
-          {!startTime && (
-            <EmptyStartTimeButton onClick={onAddStartTimeClick} className="sm:self-end sm:mt-0.5" />
+          {showEmptyStartTime && (
+            <EmptyStartTimeButton
+              onClick={onAddStartTimeClick}
+              onPick={onStartTimePick}
+              onPickingChange={setPickingStartTime}
+              className="sm:self-end sm:mt-0.5"
+            />
           )}
         </div>
       )}
@@ -51,8 +62,10 @@ export const WorkshopDescription = ({ description, date, startTime, onAddStartTi
           // borderless with no focus ring — while editing, the field should
           // look like plain text, same as the inline block previews (the
           // caret and formatting toolbar are the editing affordances).
+          // px-2 py-1 mirrors the preview button below, so the text keeps its
+          // position and line breaks when the editor opens.
           <div
-            className="w-full px-3 py-2 text-sm print:p-0 print:min-h-0"
+            className="w-full px-2 py-1 text-sm print:p-0 print:min-h-0"
           >
             <FormattedTextField
               value={description}

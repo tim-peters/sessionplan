@@ -273,7 +273,7 @@ export const BlockPreview = ({
 
   const materialField = (align: 'left' | 'right') => (
     <div className={cn('flex items-start gap-1.5', align === 'right' && 'sm:text-right sm:justify-end')}>
-      {!!material && <Package className="h-3.5 w-3.5 mt-1 shrink-0" />}
+      {!!material && isMobile && <Package className="h-3.5 w-3.5 mt-1 shrink-0" />}
       {canEdit ? (
         <InlineEditableField
           value={material || ''}
@@ -287,6 +287,7 @@ export const BlockPreview = ({
       ) : (
         <p className={showFullText ? 'whitespace-pre-wrap break-words' : 'line-clamp-2'}>{parseFormatting(material || '')}</p>
       )}
+      {!!material && !isMobile && <Package className="h-3.5 w-3.5 mt-1 -mr-1.5 ml-1 shrink-0" />}
     </div>
   );
 

@@ -106,8 +106,8 @@ export default defineConfig(({ mode }) => ({
         start_url: "/",
         scope: "/",
         display: "standalone",
-        theme_color: "#ffffff",
-        background_color: "#ffffff",
+        theme_color: "#fafafa",
+        background_color: "#fafafa",
         lang: "de",
         "icons": [
           { "src": "/pwa/icon-192.png",          "sizes": "192x192", "type": "image/png", "purpose": "any" },
@@ -133,6 +133,10 @@ export default defineConfig(({ mode }) => ({
         // network (or its own precache entry), so a repeat visitor's browser never
         // substitutes route-specific content with the generic shell.
         navigateFallbackAllowlist: [/^\/$/, /^\/en\/?$/],
+        // `v` is the build number i18n appends to /locales/*.json requests
+        // (src/lib/i18n.ts); strip it so they still hit the precache entry.
+        // The first two entries are Workbox's defaults.
+        ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^v$/],
         navigateFallbackDenylist: [
           /^\/data\//,
           /^\/(?:llms\.txt|import-schema\.md)$/,
@@ -152,6 +156,36 @@ export default defineConfig(({ mode }) => ({
           "**/*.{md,txt}",
           "locales/**/*.json",
           "data/defaultLibrary*.json",
+        ],
+        // Large images the offline planner never shows (blog author photo,
+        // social-share previews). Precaching them cost ~490 KB of background
+        // download on every first visit. The first three entries restate the
+        // defaults, which a custom globIgnores replaces.
+        globIgnores: [
+          "**/node_modules/**/*",
+          "sw.js",
+          "workbox-*.js",
+          "assets/author-*.png",
+          "assets/preview.png",
+          "assets/preview-dark.png",
+        ],
+        // Route loaders fetch page content from /data/**.json (e.g. the home
+        // page's landing/home.json). It is not precached, because content
+        // deploys change it without a new service worker. NetworkFirst keeps
+        // it fresh online and lets the planner start offline from the last
+        // copy. main.tsx warms this cache once the worker is ready, since the
+        // very first page load happens before the worker controls the page.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin && url.pathname.startsWith("/data/") && url.pathname.endsWith(".json"),
+            handler: "NetworkFirst",
+            options: {
+              cacheName: "content-json",
+              networkTimeoutSeconds: 4,
+              expiration: { maxEntries: 100 },
+            },
+          },
         ],
       },
     }),
@@ -174,12 +208,11 @@ export default defineConfig(({ mode }) => ({
           if (id.includes("node_modules/@dnd-kit")) {
             return "vendor-dnd-kit";
           }
-          if (id.includes("node_modules/@radix-ui")) {
-            return "vendor-radix";
-          }
-          if (id.includes("node_modules/lucide-react")) {
-            return "vendor-lucide";
-          }
+          // Radix and lucide are deliberately NOT forced into vendor chunks: a
+          // manual chunk is a static import of the entry, so every Radix
+          // primitive and every icon would ship on first load even when only a
+          // lazily loaded dialog or route uses it. Rollup places them next to
+          // their importers instead.
         },
       },
     },

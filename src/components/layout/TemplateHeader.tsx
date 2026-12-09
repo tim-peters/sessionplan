@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Fragment } from 'react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/primitives/button';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -11,10 +10,8 @@ import {
   BreadcrumbSeparator,
 } from '@/components/primitives/breadcrumb';
 import { useLocale } from '@/contexts/LocaleContext';
-import { useTranslation } from 'react-i18next';
 import { getLocaleRoot } from '@/lib/localeUtils';
-import { useLanguageSwitcher } from '@/hooks/useLanguageSwitcher';
-import { LanguageSwitcher } from '@/components/atoms/LanguageSwitcher';
+import { SiteHeaderBar } from '@/components/layout/SiteHeaderBar';
 
 interface TemplateHeaderProps {
   title: string;
@@ -34,27 +31,12 @@ export const TemplateHeader = ({
   className,
   showLanguageSwitcher = true,
 }: TemplateHeaderProps) => {
-  const { t } = useTranslation('common');
   const { locale } = useLocale();
-  const { getTargetUrl } = useLanguageSwitcher();
   const rootPath = getLocaleRoot(locale);
 
   return (
     <header className="mb-12">
-      <div className="mb-8 flex items-center justify-between gap-4 border-b pb-4">
-        <Link to={rootPath} className="inline-flex items-center gap-2 font-semibold hover:opacity-80">
-          <img src="/pwa/favicon.svg" alt="Sessionplan Logo" className="h-7 w-7" aria-hidden="true" />
-          <span>Sessionplan</span>
-        </Link>
-        <div className="flex items-center gap-3">
-          <Button asChild variant="outline" size="sm">
-            <Link to={rootPath}>{t('nav.toTool')}</Link>
-          </Button>
-          {showLanguageSwitcher && (
-            <LanguageSwitcher locale={locale} getTargetUrl={getTargetUrl} variant="header" />
-          )}
-        </div>
-      </div>
+      <SiteHeaderBar className="mb-8" showLanguageSwitcher={showLanguageSwitcher} />
 
       <Breadcrumb className="mb-5">
         <BreadcrumbList>

@@ -42,6 +42,8 @@ export const KEYS = {
   theme: 'sp:theme',
   /** Migration guard. */
   migrated: 'sp:_migrated_v1',
+  /** Until when (ms timestamp) the session history skips server status checks after a 429. */
+  historyStatusBackoff: 'sp:history-status-backoff',
 } as const;
 
 const getLocale = () => (window.location.pathname.startsWith('/en') ? 'en' : 'de');
@@ -172,6 +174,42 @@ export const updateSessionLastOpened = (id: string): void => {
   }
 };
 
+/** Remember that this browser knows `version` of the dynamic link `serverKey`. */
+export const markSessionVersionSeen = (serverKey: string, version: number): void => {
+  try {
+    const sessions = getSessionHistory();
+    let changed = false;
+    for (let i = 0; i < sessions.length; i++) {
+      const entry = sessions[i];
+      if (entry.serverKey === serverKey && (entry.seenVersion ?? -1) < version) {
+        sessions[i] = { ...entry, seenVersion: version };
+        changed = true;
+      }
+    }
+    if (changed) localStorage.setItem(KEYS.sessions, JSON.stringify(sessions));
+  } catch (error) {
+    console.error('Failed to update session seenVersion:', error);
+  }
+};
+
+/** Timestamp (ms) until which history status checks pause; 0 when none is set. */
+export const getHistoryStatusBackoffUntil = (): number => {
+  try {
+    const value = Number(localStorage.getItem(KEYS.historyStatusBackoff));
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+};
+
+export const setHistoryStatusBackoffUntil = (until: number): void => {
+  try {
+    localStorage.setItem(KEYS.historyStatusBackoff, String(until));
+  } catch (error) {
+    console.error('Failed to store history status backoff:', error);
+  }
+};
+
 /** Secrets stay in this browser, just like the session history's serverHash. */
 export interface LegacyMigrationTarget {
   serverKey: string;
@@ -273,9 +311,37 @@ export const saveTemplate = async (name: string, data: WorkshopData): Promise<Wo
   return template;
 };
 
-export const deleteTemplate = async (id: string): Promise<void> => {
-  const templates = (await getTemplates()).filter((t) => t.id !== id);
-  localStorage.setItem(KEYS.templates(getLocale()), JSON.stringify(templates));
+/** A deleted library entry and its position, for putting it back. */
+export interface DeletedEntry<T> {
+  entry: T;
+  index: number;
+}
+
+/** Takes the entry with this ID out of the list; null when there is none. */
+const takeOut = <T extends { id: string }>(list: T[], id: string): DeletedEntry<T> | null => {
+  const index = list.findIndex((entry) => entry.id === id);
+  if (index === -1) return null;
+  const [entry] = list.splice(index, 1);
+  return { entry, index };
+};
+
+/** Puts a deleted entry back at its old position, unless it is there again already. */
+const putBack = <T extends { id: string }>(list: T[], { entry, index }: DeletedEntry<T>): boolean => {
+  if (list.some((existing) => existing.id === entry.id)) return false;
+  list.splice(Math.min(index, list.length), 0, entry);
+  return true;
+};
+
+export const deleteTemplate = async (id: string): Promise<DeletedEntry<WorkshopTemplate> | null> => {
+  const templates = await getTemplates();
+  const deleted = takeOut(templates, id);
+  if (deleted) localStorage.setItem(KEYS.templates(getLocale()), JSON.stringify(templates));
+  return deleted;
+};
+
+export const restoreTemplate = async (deleted: DeletedEntry<WorkshopTemplate>): Promise<void> => {
+  const templates = await getTemplates();
+  if (putBack(templates, deleted)) localStorage.setItem(KEYS.templates(getLocale()), JSON.stringify(templates));
 };
 
 export const getBlockLibrary = async (): Promise<BlockTemplate[]> => {
@@ -301,9 +367,16 @@ export const saveBlockToLibrary = async (name: string, item: WorkshopItem): Prom
   return template;
 };
 
-export const deleteBlockFromLibrary = async (id: string): Promise<void> => {
-  const library = (await getBlockLibrary()).filter((b) => b.id !== id);
-  localStorage.setItem(KEYS.lib(getLocale()), JSON.stringify(library));
+export const deleteBlockFromLibrary = async (id: string): Promise<DeletedEntry<BlockTemplate> | null> => {
+  const library = await getBlockLibrary();
+  const deleted = takeOut(library, id);
+  if (deleted) localStorage.setItem(KEYS.lib(getLocale()), JSON.stringify(library));
+  return deleted;
+};
+
+export const restoreBlockToLibrary = async (deleted: DeletedEntry<BlockTemplate>): Promise<void> => {
+  const library = await getBlockLibrary();
+  if (putBack(library, deleted)) localStorage.setItem(KEYS.lib(getLocale()), JSON.stringify(library));
 };
 
 export const clearAllData = async (): Promise<void> => {

@@ -199,7 +199,20 @@ describe('fetchServerSessionStatus', () => {
   it('classifies a 429 response as server (rate-limited)', async () => {
     mockFetchResponse({ body: { error: 'slow down' }, status: 429 });
     const result = await fetchServerSessionStatus('abcdef012345');
-    expect(result).toEqual({ status: 'unavailable', reason: 'server' });
+    // reason stays 'server' for existing callers; rateLimited lets background
+    // refreshes back off.
+    expect(result).toEqual({ status: 'unavailable', reason: 'server', rateLimited: { retryAfterMs: null } });
+  });
+
+  it('passes Retry-After of a 429 response on as milliseconds', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: (k: string) => (k.toLowerCase() === 'retry-after' ? '60' : null) },
+      json: async () => ({ error: 'slow down' }),
+    }) as unknown as typeof fetch;
+    const result = await fetchServerSessionStatus('abcdef012345');
+    expect(result).toEqual({ status: 'unavailable', reason: 'server', rateLimited: { retryAfterMs: 60_000 } });
   });
 
   it('classifies an aborted request (AbortError) as timeout', async () => {

@@ -192,7 +192,7 @@ describe('SeoSection dispatcher', () => {
     const section: SeoSectionType = {
       type: 'cta',
       title: 'Loslegen',
-      description: 'Jetzt starten',
+      content: 'Jetzt starten',
       buttonText: 'Plan erstellen',
       buttonNote: 'Kostenlos',
     };
@@ -230,7 +230,7 @@ describe('SeoSection dispatcher', () => {
     const section: SeoSectionType = {
       type: 'callout',
       title: 'Pro-Tipp: Vorlage als Startpunkt',
-      description: 'Kopiere eine <a href="/templates">bestehende Vorlage</a> und passe sie an.',
+      content: 'Kopiere eine <a href="/templates">bestehende Vorlage</a> und passe sie an.',
       icon: 'Lightbulb',
       tint: 'info',
       items: [
@@ -252,7 +252,7 @@ describe('SeoSection dispatcher', () => {
       title: 'Hinweis',
       icon: 'Info',
       tint: 'info',
-      description: 'Erfolg',
+      content: 'Erfolg',
     };
     const { container } = render(<SeoSection section={section} onAddBlock={vi.fn()} />);
     // Card uses .rounded-xl; the icon plate inside also has .rounded-xl but

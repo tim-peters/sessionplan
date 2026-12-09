@@ -36,6 +36,18 @@ export interface SessionHistoryEntry {
   serverKey?: string;
   /** URL fragment containing the encryption key and optional write capability. */
   serverHash?: string;
+  /**
+   * Latest server version of a dynamic link this browser has loaded, applied
+   * or written. A higher server version means it changed elsewhere since.
+   */
+  seenVersion?: number;
   /** True when the server confirmed that the dynamic link no longer exists. */
   unavailable?: boolean;
+  /**
+   * Unix timestamp (ms) of the session history list's last answered server
+   * status check (available or not-found) for this dynamic link.
+   */
+  statusCheckedAt?: number;
+  /** Server version seen by that last status check (compared with seenVersion). */
+  statusVersion?: number;
 }

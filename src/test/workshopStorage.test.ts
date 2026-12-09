@@ -1,19 +1,35 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { formatDuration, calculateBlockTime, calculateEffectiveDuration } from '@/lib/workshopStorage';
 import { makeBlock, makeWorkshop } from './test-helpers';
 
+/** A minimal `t` over the real `units.*` strings of one locale. */
+const unitsT = (locale: 'de' | 'en') => {
+  const units: Record<string, string> = JSON.parse(
+    readFileSync(join(process.cwd(), `public/locales/${locale}/common.json`), 'utf-8'),
+  ).units;
+  return (key: string, options: Record<string, number>) =>
+    units[key.replace('units.', '')].replace(/\{\{(\w+)\}\}/g, (_, name) => String(options[name]));
+};
+
 describe('formatDuration', () => {
+  const en = unitsT('en');
+  const de = unitsT('de');
   it('formats minutes-only', () => {
-    expect(formatDuration(0)).toBe('0 min');
-    expect(formatDuration(45)).toBe('45 min');
+    expect(formatDuration(0, en)).toBe('0 min');
+    expect(formatDuration(45, en)).toBe('45 min');
+    expect(formatDuration(45, de)).toBe('45 Min.');
   });
   it('formats whole hours', () => {
-    expect(formatDuration(60)).toBe('1 h');
-    expect(formatDuration(120)).toBe('2 h');
+    expect(formatDuration(60, en)).toBe('1 h');
+    expect(formatDuration(120, en)).toBe('2 h');
+    expect(formatDuration(120, de)).toBe('2 Std.');
   });
   it('formats hours and minutes', () => {
-    expect(formatDuration(75)).toBe('1 h 15 min');
-    expect(formatDuration(135)).toBe('2 h 15 min');
+    expect(formatDuration(75, en)).toBe('1 h 15 min');
+    expect(formatDuration(135, en)).toBe('2 h 15 min');
+    expect(formatDuration(75, de)).toBe('1 Std. 15 Min.');
   });
 });
 

@@ -54,12 +54,24 @@ export const normalizeStructuredData = (
  * Google docs) is one object with an `@graph` property. Returns:
  * - `null` for an empty list,
  * - the single object itself when there is exactly one entry,
- * - otherwise `{ '@context': schema.org, '@graph': entries }`.
+ * - otherwise `{ '@context': schema.org, '@graph': entries }`, where entries
+ *   that are themselves pure `{ @context, @graph }` wrappers contribute their
+ *   nodes directly (no nested @graph).
  */
 export const toJsonLdPayload = (
   entries: Record<string, unknown>[],
 ): Record<string, unknown> | null => {
   if (entries.length === 0) return null;
   if (entries.length === 1) return entries[0];
-  return { '@context': SCHEMA_ORG_CONTEXT, '@graph': entries };
+  // Splice the nodes of pure `{ @context, @graph }` wrappers (e.g. a blog
+  // post's custom structuredData) into the outer graph instead of nesting
+  // one @graph inside another.
+  const nodes = entries.flatMap((entry) => {
+    const keys = Object.keys(entry).filter((key) => key !== '@context');
+    const graph = entry['@graph'];
+    return keys.length === 1 && Array.isArray(graph)
+      ? graph.filter(isPlainObject)
+      : [entry];
+  });
+  return { '@context': SCHEMA_ORG_CONTEXT, '@graph': nodes };
 };

@@ -67,14 +67,34 @@ export const decodeWorkshopFromUrl = (encoded: string): WorkshopData | null => {
   }
 };
 
+const safeDecode = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
 export const getWorkshopFromHash = (): WorkshopData | null => {
   const hash = window.location.hash;
   if (hash.startsWith('#data=')) {
     const encoded = hash.substring(6);
-    return decodeWorkshopFromUrl(encoded);
+    // Links copied before the toReadOnlyShareUrl fix carry `v2%3A…` (and `%24` for `$`).
+    // The LZ alphabet never contains `%`, so decoding is lossless for intact links.
+    return decodeWorkshopFromUrl(encoded.startsWith('v2%3A') ? safeDecode(encoded) : encoded);
   }
   return null;
 };
+
+/**
+ * True when the URL carries a plan (`#data=…`) that cannot be read — typically
+ * a link that was truncated or altered while being copied (e.g. retyped by an
+ * AI assistant). Without this check such a link silently opens an empty planner.
+ */
+export const hasUnreadableWorkshopHash = (): boolean =>
+  window.location.hash.length > '#data='.length
+  && window.location.hash.startsWith('#data=')
+  && getWorkshopFromHash() === null;
 
 /** Query parameter selecting the day a multi-day plan opens with (`?day=2`). */
 const DAY_URL_PARAM = 'day';
@@ -184,11 +204,16 @@ export const copyShareLink = async (data: WorkshopData): Promise<boolean> => {
   }
 };
 
-/** The same share URL without the write capability, so that it only allows viewing. */
+/**
+ * The same share URL without the write capability, so that it only allows viewing.
+ * Only the `w` entry is removed; the rest of the hash stays byte for byte, since
+ * re-serializing it would percent-encode a local link's `data=v2:` payload.
+ */
 export const toReadOnlyShareUrl = (url: string): string => {
   const readOnlyUrl = new URL(url);
-  const hash = new URLSearchParams(readOnlyUrl.hash.slice(1));
-  hash.delete('w');
-  readOnlyUrl.hash = hash.toString();
+  const entries = readOnlyUrl.hash.slice(1).split('&');
+  const kept = entries.filter((entry) => entry.split('=')[0] !== 'w');
+  if (kept.length === entries.length) return url;
+  readOnlyUrl.hash = kept.filter(Boolean).join('&');
   return readOnlyUrl.toString();
 };

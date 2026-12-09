@@ -58,7 +58,7 @@ export const TimelineItemRow = ({
           onDuplicate={() => handlers.onDuplicate(item)}
           onSaveToLibrary={() => handlers.onSaveToLibrary(item)}
           onEditDetails={() => handlers.openEditDialog(item)}
-          onEditDetailsOnTime={() => handlers.openEditDialog(item, 'fixedStartTime')}
+          onConvert={(kind) => handlers.onConvertItem(item.id, kind)}
           onCreateBelow={handlers.onCreateBelow}
           onDeleteAndFocusPrev={handlers.onDeleteAndFocusPrev}
           playState={blockPlayStates?.get(item.id)}

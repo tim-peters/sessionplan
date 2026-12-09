@@ -9,6 +9,8 @@ interface InlineEntityFormProps {
   initialName: string;
   initialColor: string;
   namePlaceholder: string;
+  /** Accessible name of the form, e.g. "Edit person". */
+  label: string;
   onSave: (name: string, color: string) => void;
   onCancel: () => void;
   onDelete?: () => void;
@@ -18,6 +20,7 @@ export const InlineEntityForm = ({
   initialName,
   initialColor,
   namePlaceholder,
+  label,
   onSave,
   onCancel,
   onDelete,
@@ -50,6 +53,8 @@ export const InlineEntityForm = ({
   return (
     <div
       className="p-2.5 bg-muted/60 border border-border/60 rounded-lg space-y-2 mx-1 my-0.5"
+      role="group"
+      aria-label={label}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -63,9 +68,14 @@ export const InlineEntityForm = ({
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && isValid && (isDirty || onDelete === undefined)) {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+            if (isValid && (isDirty || onDelete === undefined)) {
               e.preventDefault();
               handleSubmit();
+            } else if (!isDirty) {
+              // Nothing changed: Enter closes the form like a save would.
+              e.preventDefault();
+              onCancel();
             }
           }}
           placeholder={namePlaceholder}

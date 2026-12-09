@@ -48,7 +48,6 @@
     "@radix-ui/react-toggle": "^1.1.9",
     "@radix-ui/react-toggle-group": "^1.1.11",
     "@radix-ui/react-tooltip": "^1.2.8",
-    "@tanstack/react-query": "^5.90.20",
     "baseline-browser-mapping": "^2.11.11",
     "caniuse-lite": "^1.0.30001806",
     "class-variance-authority": "^0.7.1",
@@ -57,7 +56,7 @@
     "date-fns": "^3.6.0",
     "embla-carousel-react": "^8.6.0",
     "i18next": "^26.0.4",
-    "i18next-http-backend": "^3.0.4",
+    "i18next-http-backend": "^4.0.10",
     "input-otp": "^1.4.2",
     "lottie-react": "^2.4.1",
     "lucide-react": "^0.577.0",
@@ -69,13 +68,13 @@
     "react-hook-form": "^7.71.1",
     "react-i18next": "^17.0.2",
     "react-resizable-panels": "^2.1.9",
-    "react-router-dom": "^6.30.3",
+    "react-router-dom": "^7.18.5",
     "recharts": "^2.15.4",
     "sonner": "^1.7.4",
     "tailwind-merge": "^2.6.1",
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^0.9.9",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",

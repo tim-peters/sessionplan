@@ -4,6 +4,8 @@
  * Role: UI state next to the plan. Opens a freshly loaded plan with the day from
  *       `?day=` or the day dated today, and mirrors the selection into `?day=`.
  *       `activeDayRef` serves mutations that must not wait for the next render.
+ *       `selectDay` is the user switching tabs; `setActiveDay` also serves the
+ *       switches that follow from adding, removing or undoing.
  * Used by: useWorkshop
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -34,6 +36,11 @@ export function useActiveDay(plan: WorkshopData, isPlanLoading: boolean) {
     activeDayRef.current = dayId;
     setSelectedDayId(dayId);
   }, []);
+
+
+  const selectDay = useCallback((dayId: string) => {
+    setActiveDay(dayId);
+  }, [setActiveDay]);
 
   /** Call whenever a whole plan is replaced. */
   const resetDaySelection = useCallback(() => {
@@ -67,5 +74,5 @@ export function useActiveDay(plan: WorkshopData, isPlanLoading: boolean) {
     setDayParamInUrl(getDayParamValue(plan, activeDayRef.current));
   }, [plan, activeDayId]);
 
-  return { activeDayId, activeDayRef, setActiveDay, resetDaySelection, showChangedDay };
+  return { activeDayId, activeDayRef, setActiveDay, selectDay, resetDaySelection, showChangedDay };
 }

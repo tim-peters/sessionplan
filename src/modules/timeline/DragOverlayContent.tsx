@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Plus } from 'lucide-react';
 import { WorkshopItem, BlockType } from '@/types/workshop';
 import { findItemById, getBlockTypeName } from '@/lib/workshopUtils';
 import { DEFAULT_BLOCK_DURATION, DEFAULT_BREAKOUT_DURATION, GROUP_OVERLAY_COLOR, BREAKOUT_OVERLAY_COLOR } from '@/lib/workshopDefaults';
@@ -10,6 +11,8 @@ interface DragOverlayContentProps {
   activeData: ActiveData | undefined;
   items: WorkshopItem[];
   blockTypes: BlockType[];
+  /** Alt/Option is held: the drop copies the item instead of moving it. */
+  isDuplicating?: boolean;
 }
 
 const OverlayCard = ({
@@ -17,20 +20,32 @@ const OverlayCard = ({
   icon,
   children,
   width = 'w-full',
+  isDuplicating = false,
 }: {
   color?: string;
   icon?: string;
   children: React.ReactNode;
   width?: string;
+  isDuplicating?: boolean;
 }) => (
-  <div className={`block-card opacity-90 shadow-lg cursor-grabbing ${width}`}>
-    {color ? (
-      <div className="block-type-indicator" style={{ backgroundColor: color }} />
-    ) : null}
-    <div className="flex items-start gap-3 p-4 pl-5">
-      {icon ? <span className="text-xl mt-0.5">{icon}</span> : null}
-      <div className="flex-1">{children}</div>
+  <div className={`relative ${isDuplicating ? 'cursor-copy' : 'cursor-grabbing'} ${width}`}>
+    <div className="block-card w-full opacity-90 shadow-lg">
+      {color ? (
+        <div className="block-type-indicator" style={{ backgroundColor: color }} />
+      ) : null}
+      <div className="flex items-start gap-3 p-4 pl-5">
+        {icon ? <span className="text-xl mt-0.5">{icon}</span> : null}
+        <div className="flex-1">{children}</div>
+      </div>
     </div>
+    {isDuplicating ? (
+      <span
+        aria-hidden="true"
+        className="absolute -left-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md"
+      >
+        <Plus className="h-4 w-4" strokeWidth={2.5} />
+      </span>
+    ) : null}
   </div>
 );
 
@@ -39,6 +54,7 @@ export const DragOverlayContent = ({
   activeData,
   items,
   blockTypes,
+  isDuplicating = false,
 }: DragOverlayContentProps) => {
   const { t } = useTranslation('common');
 
@@ -49,7 +65,7 @@ export const DragOverlayContent = ({
         <OverlayCard color={blockType.color} width="w-full min-w-[200px] max-w-3xl">
           <div className="font-medium">{getBlockTypeName(blockType, t)}</div>
           <div className="text-sm text-muted-foreground mt-1">
-            {DEFAULT_BLOCK_DURATION} min
+            {t('units.minutes', { count: DEFAULT_BLOCK_DURATION })}
           </div>
         </OverlayCard>
       );
@@ -62,7 +78,7 @@ export const DragOverlayContent = ({
         <OverlayCard color={blockType?.color} width="w-full max-w-3xl">
           <div className="font-medium">{item.title}</div>
           <div className="text-sm text-muted-foreground mt-1">
-            {item.duration} min
+            {t('units.minutes', { count: item.duration })}
           </div>
         </OverlayCard>
       );
@@ -73,7 +89,7 @@ export const DragOverlayContent = ({
         <OverlayCard width="w-[250px]">
           <div className="font-medium">{t('block.newBlock')}</div>
           <div className="text-sm text-muted-foreground mt-1">
-            {DEFAULT_BLOCK_DURATION} min
+            {t('units.minutes', { count: DEFAULT_BLOCK_DURATION })}
           </div>
         </OverlayCard>
       );
@@ -83,7 +99,7 @@ export const DragOverlayContent = ({
       return (
         <OverlayCard color={GROUP_OVERLAY_COLOR} icon="📁" width="w-[250px]">
           <div className="font-medium">{t('block.newGroup')}</div>
-          <div className="text-sm text-muted-foreground mt-1">0 min</div>
+          <div className="text-sm text-muted-foreground mt-1">{t('units.minutes', { count: 0 })}</div>
         </OverlayCard>
       );
     }
@@ -93,7 +109,7 @@ export const DragOverlayContent = ({
         <OverlayCard color={BREAKOUT_OVERLAY_COLOR} icon="🔀" width="w-[250px]">
           <div className="font-medium">{t('block.newBreakout')}</div>
           <div className="text-sm text-muted-foreground mt-1">
-            {DEFAULT_BREAKOUT_DURATION} min
+            {t('units.minutes', { count: DEFAULT_BREAKOUT_DURATION })}
           </div>
         </OverlayCard>
       );
@@ -118,14 +134,15 @@ export const DragOverlayContent = ({
               : undefined
         }
         icon={isContainer ? (item.type === 'group' ? '📁' : '🔀') : undefined}
+        isDuplicating={isDuplicating}
       >
         <div className="font-medium">{item.title}</div>
         <div className="text-sm text-muted-foreground mt-1">
-          {item.duration} min
+          {t('units.minutes', { count: item.duration })}
         </div>
       </OverlayCard>
     );
-  }, [activeId, activeData, items, blockTypes, t]);
+  }, [activeId, activeData, items, blockTypes, t, isDuplicating]);
 
   return <>{overlayContent}</>;
 };

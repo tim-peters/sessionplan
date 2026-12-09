@@ -211,6 +211,22 @@ describe('buildWorkshopCsv — escaping (RFC 4180)', () => {
     const crlfCount = (stripped.match(/\r\n/g) || []).length;
     expect(lfCount).toBe(crlfCount + 1);
   });
+
+  it.each(['=HYPERLINK("https://evil.example","x")', '+SUM(1,2)', '-2+3', '@cmd'])(
+    'prefixes formula-like text %j with an apostrophe',
+    (title) => {
+      const data = makeWorkshop({ items: [makeBlock({ id: 'b1', title, duration: 5 })] });
+      const cells = buildWorkshopCsv(data, LABELS_EN, 'en').split(/[,;\r\n]/);
+      expect(cells.some((cell) => cell.replace(/^"/, '').startsWith(`'${title.slice(0, 3)}`))).toBe(true);
+      expect(cells.some((cell) => cell.startsWith(title.slice(0, 3)))).toBe(false);
+    },
+  );
+
+  it('leaves plain negative numbers untouched', () => {
+    const data = makeWorkshop({ items: [makeBlock({ id: 'b1', title: '-5', duration: 5 })] });
+    const csv = buildWorkshopCsv(data, LABELS_EN, 'en');
+    expect(csv).not.toContain("'-5");
+  });
 });
 
 describe('buildWorkshopCsv — time columns', () => {
@@ -342,6 +358,42 @@ describe('buildWorkshopCsv — breakouts', () => {
     for (let i = 1; i <= 10; i++) {
       expect(csv).toMatch(new RegExp(`;${i}(;|$)`, 'm'));
     }
+  });
+
+  it('names rooms by their custom name and the others by number', () => {
+    const data = makeWorkshop({
+      items: [
+        makeBreakout(
+          [
+            makeBlock({ id: 'a', duration: 5, laneIndex: 0 }),
+            makeBlock({ id: 'b', duration: 5, laneIndex: 1 }),
+          ],
+          { id: 'bo', lanes: 2, sameInAllBreakouts: false, laneNames: { 0: 'Team; Nord' } },
+        ),
+      ],
+    });
+    const csv = buildWorkshopCsv(data, LABELS_DE, 'de');
+    expect(csv).toMatch(/;"Team; Nord"(;|$)/m);
+    expect(csv).toMatch(/;2(;|$)/m);
+  });
+
+  it('uses room names in the lane-persons override under sameInAllBreakouts', () => {
+    const data = makeWorkshop({
+      persons: [
+        { id: 'p1', name: 'Anna', color: '#000' },
+        { id: 'p2', name: 'Ben', color: '#000' },
+      ],
+      items: [
+        makeBreakout([makeBlock({ id: 'a', duration: 5, laneIndex: 0 })], {
+          id: 'bo',
+          lanes: 2,
+          sameInAllBreakouts: true,
+          lanePersons: { 0: ['p1'], 1: ['p2'] },
+          laneNames: { 1: 'Süd' },
+        }),
+      ],
+    });
+    expect(buildWorkshopCsv(data, LABELS_DE, 'de')).toContain('1: Anna; Süd: Ben');
   });
 
   it('emits a "1: A; 2: B" lane-persons override under sameInAllBreakouts', () => {

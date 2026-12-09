@@ -7,7 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useLibrary } from '@/contexts/LibraryContext';
 import { armFeedbackValuableAction } from '@/hooks/useFeedbackPrompt';
-import { buildWorkshopCsv, downloadWorkshopCsv, type CsvColumnLabels } from '@/lib/workshop-csv';
+import type { CsvColumnLabels } from '@/lib/workshop-csv';
+import { handleChunkLoadError } from '@/lib/lazyRoute';
 import {
   exportWorkshopAsJson,
   importWorkshopFromJson,
@@ -71,10 +72,18 @@ export const usePlannerDataActions = ({ plan, loadWorkshop }: UsePlannerDataActi
         all: t('settings.csv.all'),
       };
       const displayed = withDisplayNames(plan, t);
-      const csv = buildWorkshopCsv(displayed, labels, i18n.language === 'de' ? 'de' : 'en');
-      downloadWorkshopCsv(displayed.workshop.title, csv);
-      armFeedbackValuableAction('csv-export');
-      toast.success(t('planner.exportSuccess'));
+      const locale = i18n.language === 'de' ? 'de' : 'en';
+      // The CSV builder is only needed for this rare action.
+      void import('@/lib/workshop-csv').then(
+        ({ buildWorkshopCsv, downloadWorkshopCsv }) => {
+          downloadWorkshopCsv(displayed.workshop.title, buildWorkshopCsv(displayed, labels, locale));
+          armFeedbackValuableAction('csv-export');
+          toast.success(t('planner.exportSuccess'));
+        },
+        (error: unknown) => {
+          if (!handleChunkLoadError(error)) throw error;
+        },
+      );
     },
     handleImport: async (file) => {
       try {

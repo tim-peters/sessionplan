@@ -28,12 +28,16 @@ const buildBlock = (id: string, laneIndex: number): WorkshopItem => ({
   laneIndex,
 });
 
+// BlockCard's useSortable data reaches activeData at runtime but is not part
+// of the ActiveData union, so the helper accepts it explicitly.
+type BlockCardSortableData = { parentId: string; laneIndex: number };
+
 // Mirror of the production check in BreakoutLane.tsx — keep in sync.
 const isDraggingFromThisLane = (
   contextActiveParentId: string | null,
   parentItemId: string,
   laneIndex: number,
-  activeData: DragDropContextValue['activeData'],
+  activeData: DragDropContextValue['activeData'] | BlockCardSortableData,
 ): boolean => {
   if (contextActiveParentId !== parentItemId) return false;
   if (activeData === undefined) return false;

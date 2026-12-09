@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Dialog,
@@ -29,6 +30,8 @@ interface PlannerDialogsProps {
   onConfirmDisableServer: () => void;
   showCloseConfirmDialog: boolean;
   isOpeningMigratedSession?: boolean;
+  /** Esc asked before closing; the text says the session stays saved. */
+  isEscapeCloseConfirm?: boolean;
   onShowCloseConfirmDialogChange: (open: boolean) => void;
   onConfirmCloseSession: () => void;
 }
@@ -44,10 +47,12 @@ export const PlannerDialogs = ({
   onConfirmDisableServer,
   showCloseConfirmDialog,
   isOpeningMigratedSession = false,
+  isEscapeCloseConfirm = false,
   onShowCloseConfirmDialogChange,
   onConfirmCloseSession,
 }: PlannerDialogsProps) => {
   const { t } = useTranslation('common');
+  const closeConfirmActionRef = useRef<HTMLButtonElement>(null);
 
   return (
     <>
@@ -63,6 +68,12 @@ export const PlannerDialogs = ({
                 id="templateName"
                 value={templateName}
                 onChange={(e) => onTemplateNameChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    onSaveTemplate();
+                  }
+                }}
                 placeholder={t('dialog.templateNamePlaceholder')}
               />
             </div>
@@ -99,11 +110,19 @@ export const PlannerDialogs = ({
       </AlertDialog>
 
       <AlertDialog open={showCloseConfirmDialog} onOpenChange={onShowCloseConfirmDialogChange}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onOpenAutoFocus={(event) => {
+            // After Esc, Enter confirms: the dialog itself already guards
+            // against the accidental key. Otherwise Cancel keeps the focus.
+            if (!isEscapeCloseConfirm) return;
+            event.preventDefault();
+            closeConfirmActionRef.current?.focus({ preventScroll: true });
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{t(isOpeningMigratedSession ? 'planner.openMigratedConfirmTitle' : 'planner.closeSessionConfirmTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t('planner.closeSessionConfirmText')}
+              {t(isEscapeCloseConfirm ? 'planner.escapeCloseConfirmText' : 'planner.closeSessionConfirmText')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -111,12 +130,18 @@ export const PlannerDialogs = ({
               {t('planner.closeSessionConfirmCancel')}
             </AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive-hover"
+              ref={closeConfirmActionRef}
+              // Closing after Esc loses nothing, so it is no destructive action.
+              className={isEscapeCloseConfirm
+                ? undefined
+                : 'bg-destructive text-destructive-foreground hover:bg-destructive-hover'}
               onClick={() => {
                 onConfirmCloseSession();
               }}
             >
-              {t(isOpeningMigratedSession ? 'planner.openMigratedConfirmAction' : 'planner.closeSessionConfirmAction')}
+              {t(isOpeningMigratedSession
+                ? 'planner.openMigratedConfirmAction'
+                : isEscapeCloseConfirm ? 'planner.escapeCloseConfirmAction' : 'planner.closeSessionConfirmAction')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

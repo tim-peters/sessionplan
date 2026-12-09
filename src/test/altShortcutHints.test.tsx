@@ -119,7 +119,7 @@ describe('useAltShortcutHints', () => {
     const { result } = renderHook(() => {
       const hints = useAltShortcutHints(true);
       useKeyboardShortcuts({
-        blockTypes: [], onAddBlock, onAddGroup: vi.fn(), onAddBreakout: vi.fn(), onAddBlockOfType: vi.fn(),
+        blockTypes: [], onAddBlock, onAppendBlock: vi.fn(), onAddGroup: vi.fn(), onAddBreakout: vi.fn(), onAddBlockOfType: vi.fn(),
         onTogglePlayMode: vi.fn(), onCloseSession: vi.fn(), onFocusSessionTitle: vi.fn(),
         onFocusSessionDescription: vi.fn(), onOpenStartTime: vi.fn(), onOpenDate: vi.fn(), onOpenShare: vi.fn(),
         dayIds: [], onSelectDay: vi.fn(), onAddDay: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn(), onShowHelp: vi.fn(),

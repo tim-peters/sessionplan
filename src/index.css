@@ -19,6 +19,12 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-family: 'Archivo', system-ui, sans-serif;
+    /* viewport-fit=cover lets the page draw behind the Android navigation bar
+       (so it takes the theme background instead of staying white); keep the
+       last content clear of the system bars and display cutouts. */
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -87,6 +93,12 @@
     .ui-button:not(.color-swatch) { min-width: 2.75rem; min-height: 2.75rem; }
     .color-swatch { min-width: 2rem; min-height: 2rem; }
     .dialog-field-label { min-height: 2.75rem; }
+    /* Breakout lane person toggles stay small until tapped (LanePersonPicker) */
+    .lane-person-picker:not(.is-expanded) .ui-button { min-width: 1.5rem; min-height: 1.5rem; }
+    /* Start-time badges stay as tall as the duration field beside them;
+       an invisible overlay keeps the 44px tap target. */
+    .time-badge.ui-button { position: relative; min-width: 1.5rem; min-height: 1.5rem; }
+    .time-badge.ui-button::before { content: ''; position: absolute; inset: -0.625rem -0.25rem; }
   }
 
   .timeline-connector {
@@ -114,12 +126,58 @@
     @apply absolute left-0 top-0 bottom-0 w-1 rounded-l-lg;
   }
 
+  /* Card header of blocks, groups and breakouts (ItemHeader). Same DOM on
+     every breakpoint, only the areas move. Empty tracks collapse; spacing
+     between rows comes from slot margins, so hidden slots leave no gap. */
+  .item-header {
+    display: grid;
+    /* Three tracks so the time row and the title row size independently:
+       wide avatar lists don't squeeze the time row and vice versa. */
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "meta  meta    actions"
+      "title persons persons"
+      "extra extra   extra";
+    align-items: center;
+    column-gap: 0.5rem;
+  }
+  .item-header-meta { grid-area: meta; @apply mb-2; }
+  .item-header--stacked .item-header-meta { @apply mb-1; }
+  .item-header-title { grid-area: title; min-width: 0; }
+  .item-header-extra { grid-area: extra; @apply mt-2; }
+  .item-header-persons { grid-area: persons; justify-self: end; }
+  /* Ghost icon button: pull right so the dots align optically with the avatars below */
+  .item-header-actions { grid-area: actions; justify-self: end; @apply -mr-2; }
+
+  /* Half-width breakout lanes on phones: no room for the menu */
+  @media (max-width: 639.98px) {
+    .item-header--stacked { grid-template-areas: "meta meta meta" "title persons persons"; }
+    .item-header--stacked .item-header-actions { display: none; }
+  }
+
+  @media (min-width: 640px) {
+    .item-header-actions { margin-right: 0; }
+    .item-header:not(.item-header--stacked) {
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
+      grid-template-areas:
+        "meta  meta  meta    meta"
+        "title extra persons actions";
+    }
+    .item-header:not(.item-header--stacked) .item-header-title { align-self: start; }
+    .item-header:not(.item-header--stacked) .item-header-extra { margin-top: 0; }
+  }
+
   .sidebar-section {
     @apply mt-3 space-y-1 bg-[rgb(60,90,160,0.04)] dark:bg-black/15 -mx-4 pl-4 py-2 border-b border-sidebar-border;
   }
 
-  .sidebar-panel { padding: 1rem; }
-  .sidebar-library-label { margin-top: 1rem; padding-top: .75rem; }
+  /* Collapsed panels sit close together; an expanded panel keeps a larger gap
+     below its content. The "Bibliothek" label separates the two sidebar areas
+     with extra space above and stays close to the panel it introduces. */
+  .sidebar-panel { padding: .25rem 1rem; }
+  .sidebar-panel:has(> .sidebar-section) { padding-bottom: 1.75rem; }
+  .sidebar-library-label { margin-top: 2.25rem; margin-bottom: .625rem; }
+  .sidebar-panel:has(> .sidebar-section) + .sidebar-library-label { margin-top: 1rem; }
   .planner-header-content { @apply px-4 pb-3 md:py-2.5; }
   .planner-chrome-row { @apply md:pt-3; }
 
@@ -131,12 +189,23 @@
     @apply bg-sidebar-accent;
   }
 
+  /* A row that is neither clicked nor dragged (e.g. persons): no hover highlight; its actions still appear on hover. */
+  .sidebar-item-static {
+    @apply cursor-default;
+  }
+
+  .sidebar-item-static:hover {
+    @apply bg-transparent;
+  }
+
   @media (pointer: coarse) {
     /* A 44px action plus vertical row padding previously made touch rows 60px. */
     .sidebar-item { min-height: 2.75rem; padding-top: 0; padding-bottom: 0; }
-    .sidebar-panel { padding-block: .5rem; }
+    .sidebar-panel { padding-block: .125rem; }
+    .sidebar-panel:has(> .sidebar-section) { padding-bottom: .875rem; }
     .sidebar-section { @apply mt-2 space-y-0 py-1; }
-    .sidebar-library-label { margin-top: .5rem; padding-top: .25rem; }
+    .sidebar-library-label { margin-top: 1.5rem; margin-bottom: .5rem; }
+    .sidebar-panel:has(> .sidebar-section) + .sidebar-library-label { margin-top: .5rem; }
     .planner-header-content { padding-bottom: .25rem; padding-top: .25rem; }
     .session-title-input { height: 2rem; align-self: center; }
   }
@@ -172,6 +241,47 @@
     -webkit-text-stroke: 0.6px currentColor;
   }
 
+  /* Resting state of the hover outline below: a transparent outline whose
+     color fades in, so the outline appears smoothly instead of popping in.
+     Text fields keep the 2px offset of their focus outline (see
+     `.editable-field:focus-visible`), so the hover frame has the same height
+     as the frame that appears on click. Tailwind's transition-colors does not
+     cover outline-color, hence the explicit property list. */
+  .time-badge.is-editable,
+  .duration-input,
+  .editable-outline {
+    outline: 1px solid transparent;
+    transition-property: color, background-color, border-color, text-decoration-color, outline-color;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .editable-field { outline-offset: 2px; }
+
+  /* Bordered fields of a form (block edit dialog, `.dialog-fields`): instead
+     of an extra outline, their own border fades a little darker on hover
+     (see the hover block below). The formatted text fields have the border
+     on their wrapper, not on the textarea inside. */
+  .dialog-fields input:not([type="checkbox"]):not([type="radio"]),
+  .dialog-fields button[role="combobox"],
+  .dialog-fields .formatted-field {
+    transition-property: color, background-color, border-color, text-decoration-color, outline-color;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .editable-field,
+    .time-badge.is-editable,
+    .duration-input,
+    .editable-outline,
+    .dialog-fields input,
+    .dialog-fields button[role="combobox"],
+    .dialog-fields .formatted-field {
+      transition: none;
+    }
+  }
+
   @media (hover: hover) and (pointer: fine) {
     /* :not(:focus) keeps the hover affordance (highlight + pencil) a
        "click-to-edit" cue only — while a field is being edited (focused) the
@@ -179,6 +289,27 @@
        (click-to-edit previews and always-rendered title inputs alike). */
     .editable-field:hover:not(:focus) {
       @apply text-foreground;
+    }
+
+    /* Light gray hover outline on every inline-editable field: titles,
+       descriptions and notes (.editable-field), start times
+       (.time-badge.is-editable), item durations (.duration-input) and other
+       inline inputs such as the locked session duration (.editable-outline).
+       An outline never changes layout, so the text doesn't shift; it follows
+       each field's border-radius. Hidden while the field is being edited. */
+    .time-badge.is-editable:hover:not(:focus),
+    .duration-input:hover:not(:focus),
+    .editable-outline:hover:not(:focus) {
+      /* Width and style repeated: fields carrying Tailwind's `outline-none`
+         (2px transparent) would otherwise show a 2px frame. */
+      outline: 1px solid hsl(var(--muted-foreground) / 0.3);
+    }
+
+    /* :not([aria-invalid="true"]) keeps the red border of an invalid entry. */
+    .dialog-fields input:not([type="checkbox"]):not([type="radio"]):not([aria-invalid="true"]):hover:not(:focus),
+    .dialog-fields button[role="combobox"]:hover:not(:focus):not([data-state="open"]),
+    .dialog-fields .formatted-field:hover:not(:focus-within) {
+      border-color: hsl(var(--muted-foreground) / 0.4);
     }
 
     /* Pencil cue: either a descendant of the hovered field (inline text) or a
@@ -197,6 +328,16 @@
 
   .time-badge.is-clickable {
     @apply cursor-pointer hover:underline;
+  }
+
+  /* Item start time, edited in place: behaves like a text field — text
+     cursor, no underline, and the badge keeps its fill (overrides the plain
+     Button's hover/active background); the hover outline above is its only
+     hover cue. */
+  .time-badge.is-editable,
+  .time-badge.is-editable:hover,
+  .time-badge.is-editable:active {
+    @apply cursor-text bg-muted;
   }
 
   .duration-input {
@@ -585,8 +726,8 @@
     opacity: 0.6;
   }
 
-  /* Force expand all collapsible sections */
-  [data-state="closed"] {
+  /* Force expand all collapsible sections, but leave their triggers to their own print classes */
+  [data-state="closed"]:not(button) {
     display: block !important;
   }
 }

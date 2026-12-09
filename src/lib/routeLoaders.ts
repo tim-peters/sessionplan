@@ -3,13 +3,13 @@
  *
  * Role: Fetches static JSON from public/data/ before the route renders.
  *       Sanitises raw newlines in HTML content strings so JSON.parse() succeeds
- *       on human-readable multi-line JSON files. Returns data via defer() for
+ *       on human-readable multi-line JSON files. Returns un-awaited promises for
  *       Suspense boundaries. All content fetching goes through these loaders.
  *
  *       Locale-aware: derives the active locale from the request URL and maps
  *       it to the correct data directory (e.g. /data/blog/en/ vs /data/blog/).
  */
-import { LoaderFunctionArgs, defer } from 'react-router-dom';
+import { LoaderFunctionArgs } from 'react-router-dom';
 import { BlogPost, BlogIndex } from '../types/blog';
 import { LandingPageContent, SiteStats } from '../types/landingPage';
 import type { Hub } from '../types/hub';
@@ -174,6 +174,30 @@ export async function fetchJsonOrThrow<T>(url: string, notFoundMessage: string):
  * um sicherzugehen, dass keine halbfertigen Seiten angezeigt werden.
  */
 
+/**
+ * Content slugs are lowercase kebab-case, exactly like the content backend
+ * enforces (`backend_is_valid_slug`). Route params arrive URL-decoded, so without this
+ * guard `/blog/..%5Cdecode.php%3Fdata%3D…` would turn into a same-origin fetch
+ * of an attacker-controlled JSON endpoint whose HTML fields are then rendered
+ * via dangerouslySetInnerHTML.
+ */
+const CONTENT_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function isValidContentSlug(slug: unknown): slug is string {
+  return typeof slug === 'string' && CONTENT_SLUG_PATTERN.test(slug);
+}
+
+/**
+ * Builds the JSON URL for a single content entry. Every per-slug content fetch
+ * MUST go through this helper. Invalid slugs are treated as missing content.
+ */
+export function contentJsonUrl(base: string, slug: unknown, notFoundMessage: string): string {
+  if (!isValidContentSlug(slug)) {
+    throw new Response(notFoundMessage, { status: 404 });
+  }
+  return `${base}${slug}.json`;
+}
+
 /** Derives the Locale from the loader's Request URL */
 function getLocaleFromRequest(request: Request): Locale {
   const { pathname } = new URL(request.url);
@@ -193,7 +217,7 @@ export async function blogArticleLoader({ params, request }: LoaderFunctionArgs)
   const base = getContentDataPath('blog', locale);
   // Post fetch must run first and propagate its 404 — the lastmodified lookup
   // below is best-effort and must never mask a missing post.
-  const post = await fetchJsonOrThrow<BlogPost>(`${base}${slug}.json`, 'Blog post not found');
+  const post = await fetchJsonOrThrow<BlogPost>(contentJsonUrl(base, slug, 'Blog post not found'), 'Blog post not found');
 
   // Best-effort freshness signal: prefer the git commit date from
   // public/data/lastmodified.json (built by scripts/generate-lastmodified.mjs)
@@ -362,14 +386,14 @@ export async function templateArticleLoader({ params, request }: LoaderFunctionA
   }
 
   const base = getContentDataPath('templates', locale);
-  const content = await fetchJsonOrThrow<LandingPageContent>(`${base}${slug}.json`, 'Template not found');
+  const content = await fetchJsonOrThrow<LandingPageContent>(contentJsonUrl(base, slug, 'Template not found'), 'Template not found');
 
   // Templates can define an SEO fallback used when all prefilled content is removed.
   if (content.type === 'template' && content.fallbackSlug && content.fallbackSlug !== content.slug) {
     try {
       const fallbackBase = getContentDataPath('landing', locale);
       const fallback = await fetchJsonOrThrow<LandingPageContent>(
-        `${fallbackBase}${content.fallbackSlug}.json`,
+        contentJsonUrl(fallbackBase, content.fallbackSlug, `Fallback landing page not found: ${content.fallbackSlug}`),
         `Fallback landing page not found: ${content.fallbackSlug}`
       );
 
@@ -463,7 +487,7 @@ export async function landingPageLoader({ params, request }: LoaderFunctionArgs)
 
   const base = getContentDataPath('landing', locale);
   const [content, siteStats] = await Promise.all([
-    fetchJsonOrThrow<LandingPageContent>(`${base}${slug}.json`, 'Landing page not found'),
+    fetchJsonOrThrow<LandingPageContent>(contentJsonUrl(base, slug, 'Landing page not found'), 'Landing page not found'),
     fetchSiteStats(),
   ]);
 
@@ -471,7 +495,7 @@ export async function landingPageLoader({ params, request }: LoaderFunctionArgs)
   if (content.type === 'template' && content.fallbackSlug && content.fallbackSlug !== content.slug) {
     try {
       const fallback = await fetchJsonOrThrow<LandingPageContent>(
-        `${base}${content.fallbackSlug}.json`,
+        contentJsonUrl(base, content.fallbackSlug, `Fallback landing page not found: ${content.fallbackSlug}`),
         `Fallback landing page not found: ${content.fallbackSlug}`
       );
 
@@ -494,7 +518,7 @@ interface LandingPagesIndex {
 
 /**
  * Loader für Landing Pages Übersicht
- * Nutzt defer() für progressive loading:
+ * Gibt ein nicht-awaitetes Promise zurück (React Router streamt es an <Await>):
  * - Index wird sofort geladen (blocking)
  * - Einzelne Pages werden parallel nachgeladen (non-blocking)
  * - Hubs-Index wird parallel zum Index geladen (best-effort, non-fatal)
@@ -517,11 +541,11 @@ export async function landingPagesLoader({ request }: LoaderFunctionArgs) {
     ).catch(() => ({ hubs: [] })),
   ]);
 
-  // Einzelne Pages parallel laden (non-blocking durch defer)
+  // Einzelne Pages parallel laden (non-blocking: Promise wird nicht awaited)
   const pagesPromise = Promise.all(
     index.landingPages.map(async (slug) => {
       try {
-        return await fetchJsonOrThrow<LandingPageContent>(`${base}${slug}.json`, `Landing page not found: ${slug}`);
+        return await fetchJsonOrThrow<LandingPageContent>(contentJsonUrl(base, slug, `Landing page not found: ${slug}`), `Landing page not found: ${slug}`);
       } catch {
         console.warn(`Failed to load landing page: ${slug}`);
         return null;
@@ -530,9 +554,9 @@ export async function landingPagesLoader({ request }: LoaderFunctionArgs) {
   ).then(pages => pages.filter((page): page is LandingPageContent => page !== null));
 
   // Index sofort verfügbar, pages werden nachgeladen
-  return defer({
+  return {
     index,
     pages: pagesPromise,
     hubs: hubsIndex.hubs ?? [],
-  });
+  };
 }

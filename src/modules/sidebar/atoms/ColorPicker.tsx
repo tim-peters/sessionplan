@@ -40,7 +40,11 @@ export const ColorPicker = ({ value, onChange, className }: ColorPickerProps) =>
   const isCustom = activeIndex === -1;
 
   return (
-    <div className={cn('flex flex-wrap gap-2.5 p-1 px-2 mr-4', className)}>
+    <div
+      className={cn('flex flex-wrap gap-2 p-1 px-2 pb-2', className)}
+      role="group"
+      aria-label={t('sidebar.color')}
+    >
       {PRESET_COLORS.map((color, i) => {
         const selected = i === activeIndex;
         return (

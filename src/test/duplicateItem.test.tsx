@@ -5,7 +5,6 @@
 import { useEffect, useRef } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HelmetProvider } from 'react-helmet-async';
 import { DndContext } from '@dnd-kit/core';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -49,6 +48,8 @@ const Planner = ({
       startTime={workshop.workshop.workshop.startTime}
       onUpdateItem={workshop.updateItem}
       onDeleteItem={workshop.deleteItem}
+      onRemoveBreakoutRoom={workshop.removeBreakoutRoom}
+      onConvertItem={workshop.convertItem}
       onAddItem={workshop.addItem}
       onInsertItemAfter={workshop.insertItemAfter}
       onSaveToLibrary={() => {}}
@@ -62,23 +63,21 @@ const Planner = ({
 const renderPlan = (items: WorkshopItem[]) => {
   const current: { items: WorkshopItem[] } = { items: [] };
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <HelmetProvider>
-        <MemoryRouter>
-          <LocaleProvider>
-            <LibraryProvider>
-              <DndContext>
-                <DragDropProvider
-                  value={{ activeId: null, activeData: undefined, activeParentId: null, dropIndicator: null }}
-                >
-                  <Planner items={items} onItems={(next) => { current.items = next; }} />
-                </DragDropProvider>
-              </DndContext>
-            </LibraryProvider>
-          </LocaleProvider>
-        </MemoryRouter>
-      </HelmetProvider>
-    </QueryClientProvider>,
+    <HelmetProvider>
+      <MemoryRouter>
+        <LocaleProvider>
+          <LibraryProvider>
+            <DndContext>
+              <DragDropProvider
+                value={{ activeId: null, activeData: undefined, activeParentId: null, dropIndicator: null }}
+              >
+                <Planner items={items} onItems={(next) => { current.items = next; }} />
+              </DragDropProvider>
+            </DndContext>
+          </LibraryProvider>
+        </LocaleProvider>
+      </MemoryRouter>
+    </HelmetProvider>,
   );
   return current;
 };

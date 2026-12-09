@@ -1,9 +1,8 @@
 import { Toaster as Sonner } from "@/components/primitives/sonner";
 import { TooltipProvider } from "@/components/primitives/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider, useLocation, Outlet, useNavigation } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { lazyPage } from "./lib/lazyRoute";
 import { resetPrerenderReady, signalPrerenderReadyAfterPaint, isPrerendering } from "./lib/prerender";
 import { LibraryProvider } from "./contexts/LibraryContext";
@@ -298,23 +297,17 @@ const router = createBrowserRouter([
   },
 ]);
 
-const App = () => {
-  const [queryClient] = useState(() => new QueryClient());
-
-  return (
-    <QueryClientProvider client={queryClient}>
-      <HelmetProvider>
-        <LibraryProvider>
-          <TooltipProvider>
-            <Sonner />
-            <Suspense fallback={<LoadingScreen />}>
-              <RouterProvider router={router} />
-            </Suspense>
-          </TooltipProvider>
-        </LibraryProvider>
-      </HelmetProvider>
-    </QueryClientProvider>
-  );
-};
+const App = () => (
+  <HelmetProvider>
+    <LibraryProvider>
+      <TooltipProvider>
+        <Sonner />
+        <Suspense fallback={<LoadingScreen />}>
+          <RouterProvider router={router} />
+        </Suspense>
+      </TooltipProvider>
+    </LibraryProvider>
+  </HelmetProvider>
+);
 
 export default App;

@@ -22,6 +22,7 @@ import { WorkshopData, WorkshopItem } from '@/types/workshop';
 import { timeToMinutes } from '@/lib/playModeUtils';
 import { formatMinAsHHMM } from '@/lib/clock-time';
 import { getDays } from '@/lib/workshop-days';
+import { getRoomName } from '@/lib/workshopUtils';
 
 export interface CsvColumnLabels {
   nr: string;
@@ -48,8 +49,17 @@ export interface CsvColumnLabels {
 
 type Language = 'de' | 'en';
 
+// Spreadsheet apps evaluate cells starting with these characters as formulas
+// (CSV/formula injection, e.g. `=HYPERLINK(...)` in a plan received from
+// someone else). Plain numbers such as `-5` or `+1,5` stay untouched.
+const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^[+-]?\d+(?:[.,]\d+)?$/;
+
+const neutralizeFormula = (raw: string): string =>
+  FORMULA_TRIGGER.test(raw) && !PLAIN_NUMBER.test(raw) ? `'${raw}` : raw;
+
 const escapeCsvField = (value: string | null | undefined, delimiter: string): string => {
-  const raw = value == null ? '' : String(value);
+  const raw = neutralizeFormula(value == null ? '' : String(value));
   if (raw === '') return '';
   if (
     raw.includes(delimiter) ||
@@ -69,7 +79,12 @@ const joinNames = (ids: string[] | undefined, byId: Map<string, string>): string
   return ids.map((id) => byId.get(id) ?? '').filter(Boolean).join(', ');
 };
 
+/** A room's custom name, or its number when it has none. */
+const roomLabel = (breakout: WorkshopItem, lane: number): string =>
+  getRoomName(breakout, lane) ?? `${lane + 1}`;
+
 const formatLanePersons = (
+  breakout: WorkshopItem,
   lanePersons: Record<number, string[]>,
   byId: Map<string, string>,
 ): string => {
@@ -83,7 +98,7 @@ const formatLanePersons = (
         .map((id) => byId.get(id) ?? '')
         .filter(Boolean)
         .join(', ');
-      return `${lane + 1}: ${names}`;
+      return `${roomLabel(breakout, lane)}: ${names}`;
     })
     .join('; ');
 };
@@ -272,7 +287,7 @@ const walkBreakout = (
     if (sameAll) {
       people =
         lp && Object.keys(lp).length > 0
-          ? formatLanePersons(lp, ctx.personNameById)
+          ? formatLanePersons(breakout, lp, ctx.personNameById)
           : joinNames(c.child.personIds, ctx.personNameById);
     } else {
       const laneOverride = lp?.[c.lane];
@@ -288,7 +303,7 @@ const walkBreakout = (
         c.end,
         c.child.duration,
         c.child,
-        sameAll ? ctx.labels.all : `${c.lane + 1}`,
+        sameAll ? ctx.labels.all : roomLabel(breakout, c.lane),
         people,
         false,
       ),

@@ -64,7 +64,7 @@ export const FeedbackPromptLayer = ({
       <Card
         role="status"
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-40 max-w-xs shadow-lg print:hidden"
+        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 max-w-xs shadow-lg print:hidden"
       >
         <CardContent className="space-y-3 p-4">
           <p className="text-sm leading-snug">

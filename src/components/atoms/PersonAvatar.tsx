@@ -48,9 +48,9 @@ export const PersonAvatar = ({
           baseClasses,
           'transition-all',
           selected
-            ? 'selection-outline'
+            ? 'selection-outline mx-[.2rem]'
             : dimmed
-              ? 'outline outline-1 outline-dashed outline-muted-foreground hover:outline-2'
+              ? 'opacity-50 hover:opacity-100 focus-visible:opacity-100'
               : 'hover:outline hover:outline-2 hover:outline-muted-foreground',
           className,
         )}

@@ -28,7 +28,8 @@ export const ExpandToggle = ({ isExpanded, onToggle, stacked, className }: Expan
         // sm+ touch: lift the 44px tap box like DragHandle so the chevron stays on the title line
         'mt-1 sm:[@media(pointer:coarse)]:-mt-2',
         // Handle icon sits at the left of its box; offset = (box - 20px icon) / 2
-        stacked && 'max-sm:-ml-0.5 max-sm:[@media(pointer:coarse)]:-ml-3',
+        // Touch: also trim the right side so the column stays as narrow as the drag handle's
+        stacked && 'max-sm:-ml-0.5 max-sm:[@media(pointer:coarse)]:-ml-3 max-sm:[@media(pointer:coarse)]:-mr-3',
         className,
       )}
     >

@@ -23,7 +23,12 @@ export const DragHandle = ({ label, attributes, listeners, className }: DragHand
     onClick={(e) => e.stopPropagation()}
     className={cn(
       // sm+ touch: the 44px tap box grows downward; lift it so the icon stays on the title line
-      'mt-1 sm:[@media(pointer:coarse)]:-mt-2 cursor-grab active:cursor-grabbing text-muted-foreground hover:text-primary hover:bg-transparent active:bg-transparent transition-colors touch-none print:hidden',
+      // Phone touch: lift it so the icon stays centred on the time row
+      'mt-1 max-sm:[@media(pointer:coarse)]:-mt-1 sm:[@media(pointer:coarse)]:-mt-2',
+      // Touch: the icon sits at the left of the 44px box, leaving 24px empty to its right;
+      // let the content move closer (it paints above the overlapping tap area)
+      '[@media(pointer:coarse)]:-mr-5',
+      'cursor-grab active:cursor-grabbing text-muted-foreground hover:text-primary hover:bg-transparent active:bg-transparent transition-colors touch-none print:hidden',
       className,
     )}
     data-drag-handle

@@ -300,6 +300,16 @@
             "pattern": "^(0|[1-9][0-9]*)$(?![\\s\\S])"
           }
         },
+        "laneNames": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Optional map of zero-based lane indices to custom room names, e.g. {\"0\": \"Team A\"}. Rooms without an entry, or with an empty name, show their default numbered name. Keep this as a JSON object.",
+          "propertyNames": {
+            "pattern": "^(0|[1-9][0-9]*)$(?![\\s\\S])"
+          }
+        },
         "laneIndex": {
           "type": "integer",
           "minimum": 0,

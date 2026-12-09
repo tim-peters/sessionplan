@@ -23,7 +23,7 @@ const renderEditForm = (type: BlockType) => {
       editingBlockTypeId={type.id}
       onStartEditBlockType={vi.fn()}
       onUpdateBlockType={onUpdateBlockType}
-      onRequestDeleteBlockType={vi.fn()}
+      onDeleteBlockType={vi.fn()}
       showNewTypeForm={false}
       newTypeColor="#000000"
       onShowNewTypeForm={vi.fn()}

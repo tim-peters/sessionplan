@@ -1,6 +1,7 @@
 import type { BlockType, Person, WorkshopItem } from '@/types/workshop';
 import { calculateBlockTime, calculateNestedBlockTime, findItemById } from '@/lib/workshopUtils';
 import type { PlayState } from '@/lib/playModeUtils';
+import type { ItemConversionKind } from '@/lib/item-conversions';
 
 /** Callbacks a group or breakout card forwards for its children, addressed by child ID. */
 export interface ChildItemCallbacks {
@@ -9,9 +10,13 @@ export interface ChildItemCallbacks {
   onDuplicateChild?: (childId: string) => void;
   onSaveChildToLibrary?: (childId: string) => void;
   onEditChildDetails?: (childId: string) => void;
-  onEditChildDetailsOnTime?: (childId: string) => void;
+  onConvertChild?: (childId: string, kind: ItemConversionKind) => void;
+  /** Removes one room of the breakout with this ID, with its blocks. */
+  onRemoveBreakoutRoom?: (breakoutId: string, laneIndex: number) => void;
   onCalculateChildTime?: (parentItem: WorkshopItem, childIndex: number) => string | null;
   onCreateBelowChild?: (childId: string) => void;
+  /** Enter in a nested breakout's title: a block at the top of that breakout. */
+  onCreateInsideChild?: (childId: string) => void;
   onDeleteChildAndFocusPrev?: (childId: string) => void;
 }
 
@@ -22,8 +27,7 @@ export const bindChildActions = (child: WorkshopItem, callbacks: ChildItemCallba
   onDuplicate: () => callbacks.onDuplicateChild?.(child.id),
   onSaveToLibrary: () => callbacks.onSaveChildToLibrary?.(child.id),
   onEditDetails: () => callbacks.onEditChildDetails?.(child.id),
-  // Left undefined so that the card falls back to opening the details normally.
-  onEditDetailsOnTime: callbacks.onEditChildDetailsOnTime && (() => callbacks.onEditChildDetailsOnTime?.(child.id)),
+  onConvert: (kind: ItemConversionKind) => callbacks.onConvertChild?.(child.id, kind),
 });
 
 /** `bindChildActions` plus the title-field keyboard actions of a block. */
@@ -44,8 +48,9 @@ export interface ContainerCardProps extends ChildItemCallbacks {
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
   onEditDetails: () => void;
-  onEditDetailsOnTime: () => void;
+  onConvert: (kind: ItemConversionKind) => void;
   onCreateBelow: (item: WorkshopItem) => void;
+  onCreateInside: (item: WorkshopItem) => void;
   onDeleteAndFocusPrev: (item: WorkshopItem) => void;
   onAddChild: (type: 'block' | 'group' | 'breakout', laneIndex?: number) => void;
   onAddToChild: (childId: string, type: 'block' | 'group' | 'breakout', laneIndex?: number) => void;
@@ -58,10 +63,13 @@ export interface TimelineItemHandlers {
   onDeleteItem: (id: string) => void;
   onDuplicate: (item: WorkshopItem) => void;
   onSaveToLibrary: (item: WorkshopItem) => void;
-  openEditDialog: (item: WorkshopItem, focusField?: 'fixedStartTime') => void;
+  openEditDialog: (item: WorkshopItem) => void;
+  onConvertItem: (id: string, kind: ItemConversionKind) => void;
+  onRemoveBreakoutRoom: (breakoutId: string, laneIndex: number) => void;
   onAddChildBlock: (parentId: string, laneIndex?: number) => void;
   onAddChildBreakout: (parentId: string) => void;
   onCreateBelow: (item: WorkshopItem) => void;
+  onCreateInside: (item: WorkshopItem) => void;
   onDeleteAndFocusPrev: (item: WorkshopItem) => void;
 }
 
@@ -97,8 +105,9 @@ export const bindContainerCardProps = (
     onDuplicate: () => handlers.onDuplicate(item),
     onSaveToLibrary: () => handlers.onSaveToLibrary(item),
     onEditDetails: () => handlers.openEditDialog(item),
-    onEditDetailsOnTime: () => handlers.openEditDialog(item, 'fixedStartTime'),
+    onConvert: (kind) => handlers.onConvertItem(item.id, kind),
     onCreateBelow: handlers.onCreateBelow,
+    onCreateInside: handlers.onCreateInside,
     onDeleteAndFocusPrev: handlers.onDeleteAndFocusPrev,
     onAddChild: (type, laneIndex) => {
       if (type === 'block') handlers.onAddChildBlock(item.id, laneIndex);
@@ -112,9 +121,11 @@ export const bindContainerCardProps = (
     onDuplicateChild: withChild(handlers.onDuplicate),
     onSaveChildToLibrary: withChild(handlers.onSaveToLibrary),
     onEditChildDetails: withChild((child) => handlers.openEditDialog(child)),
-    onEditChildDetailsOnTime: withChild((child) => handlers.openEditDialog(child, 'fixedStartTime')),
+    onConvertChild: handlers.onConvertItem,
+    onRemoveBreakoutRoom: handlers.onRemoveBreakoutRoom,
     onCalculateChildTime: (parentItem, childIndex) => calculateNestedBlockTime(timeDisplay, parentItem, childIndex),
     onCreateBelowChild: withChild(handlers.onCreateBelow),
+    onCreateInsideChild: withChild(handlers.onCreateInside),
     onDeleteChildAndFocusPrev: withChild(handlers.onDeleteAndFocusPrev),
     playState: shared.blockPlayStates?.get(item.id),
     childPlayStates: shared.blockPlayStates,

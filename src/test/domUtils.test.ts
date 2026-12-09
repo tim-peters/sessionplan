@@ -16,7 +16,7 @@ const setTouchDevice = (touch: boolean) => {
       value: () => {},
     });
   } else {
-    // @ts-expect-error — delete the property so the `in` check returns false
+    // Delete the property so the `in` check returns false
     delete window.ontouchstart;
   }
   Object.defineProperty(navigator, 'maxTouchPoints', {
@@ -41,7 +41,7 @@ describe('domUtils — touch device guard', () => {
     it('does nothing on a desktop device (no scrollIntoView is called)', () => {
       // jsdom doesn't implement scrollIntoView, so we install a spy on the prototype.
       const scrollSpy = vi.fn();
-      // @ts-expect-error — install spy on prototype for the duration of this test
+      // Install spy on prototype for the duration of this test
       HTMLElement.prototype.scrollIntoView = scrollSpy;
 
       const div = document.createElement('div');

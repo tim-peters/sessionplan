@@ -108,21 +108,8 @@ export const DayBoxes = ({ activeControls, ...props }: DayBoxesProps) => {
                     className={cn('rounded-xl pl-3.5 hover:bg-transparent active:bg-transparent', isActive ? 'pr-6' : 'pr-4')}
                   >
                     {/* In the right padding, so the box width does not change on hover. */}
-                    {isActive && <EditableFieldPencil className="absolute right-1.5 top-1/2 mt-0 -translate-y-1/2" />}
+                    {isActive && <EditableFieldPencil className="absolute right-2 top-1/2 mt-0 -translate-y-1/2" />}
                   </DayButton>
-                )}
-                {collapsed && isActive && !isRenaming && (
-                  <DayListMenu
-                    days={days}
-                    activeDayId={activeDayId}
-                    liveDayId={liveDayId}
-                    dateLocale={dateLocale}
-                    onPick={tabs.selectWithFocus}
-                    onAdd={() => {
-                      tabs.focusActiveDayNext();
-                      onAdd();
-                    }}
-                  />
                 )}
                 {/* Darkens instead of painting a solid colour, so the box stays translucent. */}
                 <div className={cn('flex items-center gap-2 self-stretch pl-2 pr-1.5', isActive && 'bg-black/5 dark:bg-black/25')}>
@@ -142,6 +129,20 @@ export const DayBoxes = ({ activeControls, ...props }: DayBoxesProps) => {
             );
           })}
         </div>
+        {/* Outside the measured list, in the place of the add button. */}
+        {collapsed && !tabs.renamingId && (
+          <DayListMenu
+            days={days}
+            activeDayId={activeDayId}
+            liveDayId={liveDayId}
+            dateLocale={dateLocale}
+            onPick={tabs.selectWithFocus}
+            onAdd={() => {
+              tabs.focusActiveDayNext();
+              onAdd();
+            }}
+          />
+        )}
         {!collapsed && (
           <Button
             variant="ghost"

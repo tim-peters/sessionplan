@@ -20,6 +20,7 @@ import {
   isCardEligible,
   isMature,
   markValuableAction,
+  mergeFeedbackStates,
   monthKey,
   parseSession,
   parseState,
@@ -510,5 +511,58 @@ describe('module constants', () => {
     expect(CARD_AUTO_DISMISS_MS).toBe(12_000);
     expect(EXIT_INTENT_CONFIRM_MS).toBe(150);
     expect(EXIT_INTENT_VISIBLE_MS).toBe(5_000);
+  });
+});
+
+// ── mergeFeedbackStates (several tabs share one stored state) ────────────────
+
+describe('mergeFeedbackStates', () => {
+  it('keeps a show recorded by another tab when this tab is stale', () => {
+    const stale = createEmptyState(JUL_2026);
+    const shown = tryShow(createEmptyState(JUL_2026), 'exit', JUL_2026);
+    if (!shown.allowed) throw new Error('expected show');
+    const merged = mergeFeedbackStates(shown.nextState, stale);
+    expect(merged.lastShownAt).toBe(JUL_2026);
+    expect(merged.monthly.count).toBe(1);
+    expect(hasLock(merged, createEmptySession(), at(HOUR))).toBe(true);
+  });
+
+  it('keeps a send and the newer lock from either side', () => {
+    const sent = recordSend(createEmptyState(JUL_2026), JUL_2026);
+    const closed = recordDismiss(createEmptyState(JUL_2026), createEmptySession(), 'close', at(DAY)).state;
+    const merged = mergeFeedbackStates(closed, sent);
+    expect(merged.lastSentAt).toBe(JUL_2026);
+    expect(merged.lockReason).toBe('close');
+    expect(merged.lockUntil).toBe(at(DAY) + CLOSE_LOCK_MS);
+    expect(merged.sessionsSinceDismissal).toBe(0);
+  });
+
+  it('takes the session counter of the same lock as the larger value', () => {
+    const closed = recordDismiss(createEmptyState(JUL_2026), createEmptySession(), 'close', JUL_2026).state;
+    const counted = { ...closed, sessionsSinceDismissal: 1 };
+    expect(mergeFeedbackStates(closed, counted).sessionsSinceDismissal).toBe(1);
+    expect(mergeFeedbackStates(counted, closed).sessionsSinceDismissal).toBe(1);
+  });
+
+  it('prefers the newer month for the monthly cap', () => {
+    const july = { ...createEmptyState(JUL_2026), monthly: { ym: '2026-07', count: 1 } };
+    const august = { ...createEmptyState(JUL_2026), monthly: { ym: '2026-08', count: 0 } };
+    expect(mergeFeedbackStates(july, august).monthly).toEqual({ ym: '2026-08', count: 0 });
+    expect(mergeFeedbackStates(august, july).monthly).toEqual({ ym: '2026-08', count: 0 });
+  });
+
+  it('combines activity counters and keeps the latest valuable action', () => {
+    const a = markValuableAction({ ...createEmptyState(JUL_2026), editOperations: 5, firstEditAt: at(HOUR) }, 'print', at(2 * HOUR));
+    const b = markValuableAction({ ...createEmptyState(JUL_2026), editOperations: 2, firstEditAt: JUL_2026 }, 'link', at(3 * HOUR));
+    const merged = mergeFeedbackStates(a, b);
+    expect(merged.editOperations).toBe(5);
+    expect(merged.firstEditAt).toBe(JUL_2026);
+    expect(merged.lastValuableActionAt).toEqual({ kind: 'link', at: at(3 * HOUR) });
+  });
+
+  it('is idempotent', () => {
+    const shown = tryShow(createEmptyState(JUL_2026), 'card', JUL_2026);
+    if (!shown.allowed) throw new Error('expected show');
+    expect(mergeFeedbackStates(shown.nextState, shown.nextState)).toEqual(shown.nextState);
   });
 });

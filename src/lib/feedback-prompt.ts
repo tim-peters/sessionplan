@@ -163,6 +163,57 @@ export interface FeedbackStorage {
   saveSession(session: FeedbackSessionState): void;
 }
 
+const maxNullable = (a: number | null, b: number | null): number | null =>
+  a === null ? b : b === null ? a : Math.max(a, b);
+
+const minNullable = (a: number | null, b: number | null): number | null =>
+  a === null ? b : b === null ? a : Math.min(a, b);
+
+/**
+ * Combine two snapshots of the long-lived state, e.g. the one persisted by
+ * another tab and the in-memory copy of this tab. Every suppression signal
+ * (show, send, lock, monthly count) survives the merge, so a stale tab can
+ * neither overwrite nor ignore a prompt another tab already showed. The
+ * merge is commutative and idempotent.
+ */
+export const mergeFeedbackStates = (
+  a: FeedbackPromptState,
+  b: FeedbackPromptState,
+): FeedbackPromptState => {
+  // The newer lock carries its own session counter; for the same lock the
+  // counter only grows.
+  const lockSource = a.lockUntil === b.lockUntil
+    ? (a.sessionsSinceDismissal >= b.sessionsSinceDismissal ? a : b)
+    : (a.lockUntil > b.lockUntil ? a : b);
+
+  const monthly = a.monthly.ym === b.monthly.ym
+    ? { ym: a.monthly.ym, count: Math.max(a.monthly.count, b.monthly.count) }
+    : (a.monthly.ym > b.monthly.ym ? a.monthly : b.monthly);
+
+  const actionA = a.lastValuableActionAt;
+  const actionB = b.lastValuableActionAt;
+  const lastValuableActionAt = !actionA ? actionB : !actionB ? actionA : (actionA.at >= actionB.at ? actionA : actionB);
+
+  return {
+    v: STATE_VERSION,
+    editOperations: Math.max(a.editOperations, b.editOperations),
+    firstEditAt: minNullable(a.firstEditAt, b.firstEditAt),
+    activeSeconds: Math.max(a.activeSeconds, b.activeSeconds),
+    lastShownAt: maxNullable(a.lastShownAt, b.lastShownAt),
+    lastSentAt: maxNullable(a.lastSentAt, b.lastSentAt),
+    lockUntil: lockSource.lockUntil,
+    lockReason: lockSource.lockReason,
+    lockSessionTarget: lockSource.lockSessionTarget,
+    sessionsSinceDismissal: lockSource.sessionsSinceDismissal,
+    monthly,
+    lastValuableActionAt,
+  };
+};
+
+/** True when both snapshots hold the same values. */
+export const sameFeedbackState = (a: FeedbackPromptState, b: FeedbackPromptState): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
 /** UTC `YYYY-MM` key for the monthly cap. */
 export const monthKey = (ts: number): string => {
   const d = new Date(ts);

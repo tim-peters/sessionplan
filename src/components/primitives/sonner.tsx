@@ -17,7 +17,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
           toast:
             "group toast group-[.toaster]:bg-background/95 group-[.toaster]:backdrop-blur group-[.toaster]:supports-[backdrop-filter]:bg-background/70 group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
           description: "group-[.toast]:text-muted-foreground",
-          actionButton: "!bg-primary !text-primary-foreground",
+          // A bold text link, e.g. "Undo" after a deletion or conversion.
+          actionButton: "!bg-transparent !text-foreground !font-bold !px-1 !-mr-1 underline underline-offset-2 hover:!text-muted-foreground",
           cancelButton: "!bg-muted !text-muted-foreground",
           closeButton: "!bg-muted !text-foreground !border-border hover:!bg-accent",
         },

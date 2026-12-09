@@ -22,11 +22,15 @@ import {
   hasLock,
   isCardEligible,
   isMature,
+  LS_KEY,
   markValuableAction,
+  mergeFeedbackStates,
   monthKey,
+  parseState,
   recordDismiss,
   recordEditOperation,
   recordSend,
+  sameFeedbackState,
   shouldTriggerExitIntent,
   tryShow,
   type FeedbackPromptState,
@@ -192,10 +196,42 @@ const useFeedbackPromptActive = (params: UseFeedbackPromptParams | null): UseFee
   const activeSinceRef = useRef<number | null>(null);
 
   // ── Persistence ────────────────────────────────────────────────────────────
+  // Several tabs share one stored state, but each tab holds its own copy in
+  // memory. Merging before every write keeps a stale tab from erasing the
+  // show/lock/send another tab recorded in the meantime.
   useEffect(() => {
     if (!enabled) return;
-    storage.saveState(state);
+    storage.saveState(mergeFeedbackStates(storage.loadState(Date.now()), state));
   }, [state, storage, enabled]);
+
+  /**
+   * Pull in what other tabs persisted before deciding whether to prompt.
+   * Updates the ref immediately so the caller's checks see the merged state.
+   */
+  const syncFromStorage = useCallback((now: number): FeedbackPromptState => {
+    const merged = mergeFeedbackStates(storage.loadState(now), stateRef.current);
+    if (!sameFeedbackState(merged, stateRef.current)) {
+      stateRef.current = merged;
+      setState(merged);
+    }
+    return merged;
+  }, [storage]);
+
+  // Follow writes of other tabs while this one stays open.
+  useEffect(() => {
+    if (!automatic) return undefined;
+    if (typeof window === 'undefined') return undefined;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== LS_KEY || event.newValue === null) return;
+      const incoming = parseState(event.newValue, Date.now());
+      setState((s) => {
+        const merged = mergeFeedbackStates(incoming, s);
+        return sameFeedbackState(merged, s) ? s : merged;
+      });
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [automatic]);
   useEffect(() => {
     if (!enabled) return;
     storage.saveSession(session);
@@ -314,13 +350,15 @@ const useFeedbackPromptActive = (params: UseFeedbackPromptParams | null): UseFee
     if (variant !== 'hidden') return; // already showing
     if (!params || isBlocker(params)) return;
 
-    const s = stateRef.current;
     const sess = sessionRef.current;
-    if (!isMature(s, blockCount, now)) return;
-    if (hasLock(s, sess, now)) return;
+    if (!isMature(stateRef.current, blockCount, now)) return;
+    if (hasLock(stateRef.current, sess, now)) return;
 
     // Card source: only if a recent valuable action falls inside the window.
-    if (isCardEligible(s, now)) {
+    if (isCardEligible(stateRef.current, now)) {
+      // Another tab may have prompted since this tab loaded its state.
+      const s = syncFromStorage(now);
+      if (hasLock(s, sess, now)) return;
       const result = tryShow(s, 'card', now);
       if (result.allowed) {
         setState(result.nextState);
@@ -332,7 +370,7 @@ const useFeedbackPromptActive = (params: UseFeedbackPromptParams | null): UseFee
     }
 
     // Exit source: handled by the mouseleave listener below.
-  }, [now, variant, params, blockCount, automatic]);
+  }, [now, variant, params, blockCount, automatic, syncFromStorage]);
 
   // ── Exit-intent (mouseleave on top edge) ─────────────────────────────────
   useEffect(() => {
@@ -373,7 +411,11 @@ const useFeedbackPromptActive = (params: UseFeedbackPromptParams | null): UseFee
       armedAt = decision.armConfirm ? Date.now() : armedAt;
       if (!decision.shouldTrigger) return;
 
-      const result = tryShow(s, 'exit', Date.now());
+      // Another tab may have prompted since this tab loaded its state.
+      const fresh = syncFromStorage(Date.now());
+      if (hasLock(fresh, sess, Date.now())) return;
+
+      const result = tryShow(fresh, 'exit', Date.now());
       if (!result.allowed) return;
       setState(result.nextState);
       setSession({ ...sess, dismissed: true });
@@ -386,7 +428,7 @@ const useFeedbackPromptActive = (params: UseFeedbackPromptParams | null): UseFee
       document.removeEventListener('visibilitychange', onVisibility);
       document.documentElement.removeEventListener('mouseleave', onMouseLeave);
     };
-  }, [automatic]);
+  }, [automatic, syncFromStorage]);
 
   // ── Controls ──────────────────────────────────────────────────────────────
   // Shared by the SettingsPanel entry ("Feedback geben") and the external
@@ -463,7 +505,11 @@ const useFeedbackPromptActive = (params: UseFeedbackPromptParams | null): UseFee
   const onMenuAbandoned = useCallback(() => {
     if (!enabled) return;
     const t = Date.now();
-    const updated = recordDismiss(stateRef.current, sessionRef.current, 'menu-abandoned', t);
+    // Esc / overlay click on an automatic prompt is a plain "close"; only a
+    // dialog the user opened from the menu counts as abandoned. Both set the
+    // same lock, the distinction only keeps the analytics truthful.
+    const kind = sourceRef.current === 'menu' ? 'menu-abandoned' : 'close';
+    const updated = recordDismiss(stateRef.current, sessionRef.current, kind, t);
     setState(updated.state);
     setSession(updated.session);
     sourceRef.current = null;

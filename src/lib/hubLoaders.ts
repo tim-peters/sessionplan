@@ -17,7 +17,7 @@
  * the existing route definitions: `(args, slug) => Promise<{ items, hub, hubs }>`.
  */
 import { LoaderFunctionArgs } from 'react-router-dom';
-import { fetchJsonOrThrow } from './routeLoaders';
+import { contentJsonUrl, fetchJsonOrThrow } from './routeLoaders';
 import { getContentDataPath, getLocaleFromPathname, type Locale } from './i18n';
 import { filterVisibleBlogPosts } from './blog-visibility';
 import type { Hub } from '@/types/hub';
@@ -115,7 +115,7 @@ async function resolveLandingItems(
     slugs.map(async (slug) => {
       try {
         return await fetchJsonOrThrow<LandingMember>(
-          `${base}${slug}.json`,
+          contentJsonUrl(base, slug, `Landing page not found: ${slug}`),
           `Landing page not found: ${slug}`,
         );
       } catch {

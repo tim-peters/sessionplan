@@ -3,6 +3,7 @@ export const DEFAULT_BREAKOUT_DURATION = 30;
 export const DEFAULT_LANES = 2;
 export const MIN_LANES = 1;
 export const MAX_LANES = 10;
+export const MAX_ROOM_NAME_LENGTH = 60;
 
 export const DEFAULT_TYPE_COLOR = '#3B82F6';
 export const DEFAULT_PERSON_COLOR = '#6B7280';

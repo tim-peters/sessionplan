@@ -10,7 +10,6 @@ import {
   createNewBlock,
   createNewBreakout,
   createNewGroup,
-  createNewItem,
   findItemAndParent,
   findItemById,
 } from '@/lib/workshopUtils';
@@ -29,7 +28,7 @@ const FOCUS_PREVIOUS_DELAY_MS = 150;
 interface UseTimelineItemActionsArgs {
   items: WorkshopItem[];
   onDeleteItem: (id: string) => void;
-  onAddItem: (item: Omit<WorkshopItem, 'id'>, parentId?: string) => void;
+  onAddItem: (item: Omit<WorkshopItem, 'id'>, parentId?: string, position?: 'start' | 'end') => string;
   onInsertItemAfter: (afterId: string, item: Omit<WorkshopItem, 'id'>) => string | null;
 }
 
@@ -38,6 +37,7 @@ interface TimelineItemActions {
   handleAddGroup: () => void;
   handleAddBreakout: () => void;
   handleCreateBelow: (reference: WorkshopItem) => void;
+  handleCreateInside: (container: WorkshopItem) => void;
   handleDeleteAndFocusPrev: (item: WorkshopItem) => void;
   handleAddChildBlock: (parentId: string, laneIndex?: number) => void;
   handleAddChildBreakout: (parentId: string) => void;
@@ -77,13 +77,21 @@ export const useTimelineItemActions = ({
   const handleAddGroup = useCallback(() => addAtEnd(createNewGroup(t)), [addAtEnd, t]);
   const handleAddBreakout = useCallback(() => addAtEnd(createNewBreakout(t)), [addAtEnd, t]);
 
+  /** Enter in a title: a new block right after the item, at the item's level. */
   const handleCreateBelow = useCallback((reference: WorkshopItem) => {
-    const newId = onInsertItemAfter(reference.id, createNewItem(reference.type, t));
+    const newId = onInsertItemAfter(reference.id, createNewBlock(t));
     if (newId) {
-      trackItemCreated(reference.type);
+      trackItemCreated('block');
       focusBlockTitleInput(newId);
     }
   }, [onInsertItemAfter, t]);
+
+  /** Enter in an open group or breakout title: a new block at the top of it (first room). */
+  const handleCreateInside = useCallback((container: WorkshopItem) => {
+    const newId = onAddItem(createNewBlock(t), container.id, 'start');
+    trackItemCreated('block');
+    focusBlockTitleInput(newId);
+  }, [onAddItem, t]);
 
   /** Backspace on an empty title. No-op without a previous sibling to move the focus to. */
   const handleDeleteAndFocusPrev = useCallback((item: WorkshopItem) => {
@@ -113,6 +121,7 @@ export const useTimelineItemActions = ({
     handleAddGroup,
     handleAddBreakout,
     handleCreateBelow,
+    handleCreateInside,
     handleDeleteAndFocusPrev,
     handleAddChildBlock,
     handleAddChildBreakout,

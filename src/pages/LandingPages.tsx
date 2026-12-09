@@ -86,7 +86,7 @@ const LandingPages = () => {
             </div>
           }>
             <Await resolve={pages}>
-              {(loadedPages: LandingPageContent[]) => {
+              {(loadedPages) => {
                 // Filter out templates (only show landing pages)
                 const landingPages = loadedPages.filter(page => page.type !== 'template');
                 const structuredData = createCollectionPageSchema({

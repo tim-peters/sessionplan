@@ -12,6 +12,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useFirstBlockAdded } from '@/hooks/useFirstBlockAdded';
 import { useMobileHeaderHidden } from '@/hooks/useMobileHeaderHidden';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import { useTheme } from 'next-themes';
 import { useLocale } from '@/contexts/LocaleContext';
 import { Helmet } from 'react-helmet-async';
@@ -33,16 +34,17 @@ import { useLibrary } from '@/contexts/LibraryContext';
 import { DragDropProvider } from '@/hooks/useDragDropContext';
 import { useDragHandlers } from '@/hooks/useDragHandlers';
 import { usePlannerDataActions } from '@/hooks/usePlannerDataActions';
+import { useJsonFileDrop } from '@/hooks/useJsonFileDrop';
+import { FileDropOverlay } from '@/components/atoms/FileDropOverlay';
 import { usePlannerPreferences } from '@/hooks/usePlannerPreferences';
 import { usePlannerShortcuts } from '@/hooks/usePlannerShortcuts';
+import { useUndoToast } from '@/hooks/useUndoToast';
 import { useServerLinkActions } from '@/hooks/useServerLinkActions';
 import { useSessionCloseFlow } from '@/hooks/useSessionCloseFlow';
 import { refreshKeyboardShortcutsEnabled } from '@/hooks/useKeyboardShortcutsEnabled';
 import { KeyboardShortcutHints } from '@/components/sections/KeyboardShortcutHints';
-import { KeyboardShortcutsDialog } from '@/components/sections/KeyboardShortcutsDialog';
 import { useFeedbackPrompt } from '@/hooks/useFeedbackPrompt';
 import { FEEDBACK_API_URL } from '@/lib/feedback-api';
-import { FeedbackPromptLayer } from '@/modules/planner/FeedbackPromptLayer';
 import { calculateEffectiveDuration, clearAllData } from '@/lib/workshopStorage';
 import { WorkshopPageContext } from '@/contexts/WorkshopPageContext';
 import type { WorkshopItem, WorkshopPrefillData } from '@/types/workshop';
@@ -50,7 +52,6 @@ import { WorkshopHeader } from '@/modules/planner/WorkshopHeader';
 import { Timeline } from '@/modules/timeline/Timeline';
 import { Sidebar } from '@/modules/sidebar/Sidebar';
 import { DragOverlayContent } from '@/modules/timeline/DragOverlayContent';
-import { PlayModeBar } from '@/modules/planner/PlayModeBar';
 import { PageFooter } from '../layout/PageFooter';
 import { useLiveDay } from '@/hooks/useLiveDay';
 import { getAllItems, getDayLabel, hasAnyItems } from '@/lib/workshop-days';
@@ -58,15 +59,23 @@ import { DayBoxes } from '@/modules/planner/DayBoxes';
 import { DayStrip } from '@/modules/planner/DayStrip';
 import { DayControls } from '@/modules/planner/DayControls';
 import { focusLastBlockTitleInput, scrollToLastBlock } from '@/lib/domUtils';
-import { createBlockOfType, createItemFromLibrary, createNewBreakout, createNewGroup, getWorkshopTitle } from '@/lib/workshopUtils';
+import { createBlockOfType, createItemFromLibrary, createNewBreakout, createNewGroup, findItemById, getWorkshopTitle, isBlankItem, isBreakoutLaneFilled } from '@/lib/workshopUtils';
+import type { ItemConversionKind, ItemConversionSource } from '@/lib/item-conversions';
+import { conversionLabelKey } from '@/modules/timeline/conversionDisplay';
 import { HeaderActionButtons } from '@/modules/planner/HeaderActionButtons';
 import { PlannerLoadingScreen } from '@/modules/planner/PlannerLoadingScreen';
 import { SyncStatusBanners } from '@/modules/planner/SyncStatusBanners';
 import { toast } from 'sonner';
+import { hasUnreadableWorkshopHash } from '@/lib/workshopUrl';
+import type { LinkErrorKind } from '@/lib/workshopServer';
+import { findStoredDynamicLink, hasSessionHistory } from '@/lib/link-error-recovery';
+import { isStartPlanState } from '@/lib/start-plan';
+import { DynamicLinkErrorPage } from '@/components/sections/DynamicLinkErrorPage';
 import { PlannerDialogs } from '@/modules/planner/PlannerDialogs';
 import { useElementHeight } from '@/hooks/useElementHeight';
 import { computeLiveCurrentMinute } from '@/lib/timeVisualization';
 import { handleChunkLoadError } from '@/lib/lazyRoute';
+import { createModuleLoader, useLoadedModule } from '@/lib/lazy-module';
 
 // Lazy-loaded so the strip's chunk only ships to desktop users with the
 // setting enabled. Combined with the `isLg && timeVisualizationStrip` gate
@@ -84,6 +93,11 @@ const TimeVisualizationStrip = lazy(() =>
       throw error;
     }),
 );
+
+// Surfaces that only some sessions ever show: loaded when they first open.
+const keyboardShortcutsDialogLoader = createModuleLoader(() => import('@/components/sections/KeyboardShortcutsDialog'));
+const feedbackPromptLayerLoader = createModuleLoader(() => import('@/modules/planner/FeedbackPromptLayer'));
+const playModeBarLoader = createModuleLoader(() => import('@/modules/planner/PlayModeBar'));
 
 const POINTER_DRAG_ACTIVATION_DISTANCE_PX = 8;
 const TOUCH_DRAG_ACTIVATION_DELAY_MS = 250;
@@ -112,7 +126,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     dayWorkshop: activeDay,
     days,
     activeDayId,
-    setActiveDay,
+    selectDay,
     addDay,
     duplicateDay,
     removeDay,
@@ -123,8 +137,10 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     insertItemAfter,
     updateItem,
     deleteItem,
+    removeBreakoutRoom,
     reorderItems,
     moveItem,
+    convertItem,
     addBlockType,
     updateBlockType,
     deleteBlockType,
@@ -139,6 +155,8 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     clearSessionNotFound,
     sessionUnavailable,
     clearSessionUnavailable,
+    linkError,
+    clearLinkError,
     serverKey,
     canEditServerSession,
     isLegacyServerSession,
@@ -159,9 +177,12 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     resetSyncState,
     getHasUnsavedCloseRisk,
     undo,
+    undoStep,
     redo,
     canUndo,
+    latestUndoKey,
   } = useWorkshop(prefillData);
+  const showUndoToast = useUndoToast(latestUndoKey, undoStep);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [emptyStateRevision, setEmptyStateRevision] = useState(0);
@@ -182,6 +203,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
 
   const closeFlow = useSessionCloseFlow({
     getHasUnsavedCloseRisk,
+    planHasItems: hasAnyItems(plan),
     resetSyncState,
     resetWorkshop,
     onReset,
@@ -236,7 +258,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     activeDayId,
     liveDayId: playMode.isActive ? liveDayId : null,
     dateLocale,
-    onSelect: setActiveDay,
+    onSelect: selectDay,
     onAdd: addDay,
     onDuplicate: duplicateDay,
     onRemove: removeDay,
@@ -254,6 +276,35 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
   // Auto-expand sidebar when first block is added, but only if the user hasn't
   // explicitly set a sidebar preference yet (don't persist this expansion).
   useFirstBlockAdded(activeDay.items.length, activeDayId, preferences.expandSidebarByDefault);
+
+  // Checked at mount, before the debounced hash write replaces the broken hash.
+  const [unreadableLink, setUnreadableLink] = useState(hasUnreadableWorkshopHash);
+  // A link from the address bar that cannot be shown gets a full error page.
+  // Errors while a plan is already open stay toasts and banners.
+  const shownLinkError: LinkErrorKind | null = linkError ?? (unreadableLink ? 'unreadable' : null);
+  const storedLink = useMemo(
+    () => (linkError === 'missingKey' || linkError === 'invalidKey' ? findStoredDynamicLink(serverKey) : null),
+    [linkError, serverKey],
+  );
+
+  // "Create plan" from an error page: either router state from a page outside
+  // the planner, or a click on the link error page below. Runs once the empty
+  // start page is rendered, like "Add block" in the empty state.
+  const location = useLocation();
+  const [pendingStartPlan, setPendingStartPlan] = useState(() => isStartPlanState(location.state));
+  useEffect(() => {
+    if (!isStartPlanState(window.history.state?.usr)) return;
+    // Drop the request from the history entry, so reload or Back does not add another block.
+    const { usr: _usr, ...state } = window.history.state ?? {};
+    window.history.replaceState(state, '', window.location.href);
+  }, []);
+
+  const leaveLinkError = useCallback(() => {
+    clearLinkError();
+    setUnreadableLink(false);
+    resetSyncState();
+    resetWorkshop({ navigatesAway: true });
+  }, [clearLinkError, resetSyncState, resetWorkshop]);
 
   // Show toast when a dynamic link points to a non-existent session
   useEffect(() => {
@@ -309,10 +360,12 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     activeData,
     activeParentId,
     dropIndicator,
+    isDuplicating,
     customCollisionDetection,
     handleDragStart,
     handleDragOver,
     handleDragEnd,
+    handleDragCancel,
   } = useDragHandlers({
     workshopItems: activeDay.items,
     addItem,
@@ -336,6 +389,11 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
   });
 
   const dataActions = usePlannerDataActions({ plan, loadWorkshop });
+  // Dropping an exported JSON anywhere on the planner imports it like the menu entry.
+  const { isDraggingJson } = useJsonFileDrop({
+    enabled: !isLoadingFromServer,
+    onDropFile: dataActions.handleImport,
+  });
 
   const handleAddBlock = useCallback((blockTypeId: string) => {
     const blockType = activeDay.blockTypes.find(bt => bt.id === blockTypeId);
@@ -381,6 +439,48 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     }
   };
 
+  const handleConvertItem = (id: string, kind: ItemConversionKind, source: ItemConversionSource) => {
+    const item = findItemById(activeDay.items, id);
+    const stepKey = item ? convertItem(id, kind) : null;
+    if (!item || !stepKey) return;
+    // e.g. "dissolve_breakout": dissolving is named after the item type.
+    const conversion = conversionLabelKey({ kind, from: item.type });
+    // Undo callbacks keep the analytics call as its own statement so the public
+    // export can strip it; an inline arrow expression would fail the export scan.
+    showUndoToast(t(`actions.converted.${conversion}`), stepKey, () => {
+    });
+  };
+
+  /** An item with something in it offers Undo; an empty one is just gone. */
+  const handleDeleteItem = (id: string) => {
+    const item = findItemById(activeDay.items, id);
+    const stepKey = deleteItem(id);
+    if (!item || isBlankItem(item)) return;
+    showUndoToast(t(`actions.deleted.${item.type}`), stepKey, () => {
+    });
+  };
+
+  const handleRemoveBreakoutRoom = (id: string, laneIndex: number) => {
+    const breakout = findItemById(activeDay.items, id);
+    const stepKey = removeBreakoutRoom(id, laneIndex);
+    if (!breakout || !stepKey || !isBreakoutLaneFilled(breakout, laneIndex)) return;
+    showUndoToast(t('actions.deleted.room'), stepKey, () => {
+    });
+  };
+
+  // Categories and persons are deleted without asking: Undo brings them back with their assignments.
+  const handleDeleteBlockType = (id: string) => {
+    const stepKey = deleteBlockType(id);
+    showUndoToast(t('actions.deleted.blockType'), stepKey, () => {
+    });
+  };
+
+  const handleDeletePerson = (id: string) => {
+    const stepKey = deletePerson(id);
+    showUndoToast(t('actions.deleted.person'), stepKey, () => {
+    });
+  };
+
   const handleOpenStartTime = useCallback(() => setStartTimePopoverOpen(true), []);
   const dayIds = useMemo(() => days.map((day) => day.id), [days]);
 
@@ -388,19 +488,24 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     blockTypes: activeDay.blockTypes,
     dayIds,
     planHasItems,
-    isAvailable: !editingItem && !isLoadingFromServer,
+    // Off while dragging: Alt then means "drop a copy", not the shortcut hints.
+    isAvailable: !editingItem && !isLoadingFromServer && !activeId,
     isPlayModeActive: playMode.isActive,
     activatePlayMode: playMode.activate,
     deactivatePlayMode: playMode.deactivate,
     addItem,
     addBlockOfType: handleAddBlock,
     addDay,
-    selectDay: setActiveDay,
+    selectDay,
     closeSession: closeFlow.handleCloseSessionShortcut,
     openStartTime: handleOpenStartTime,
     undo,
     redo,
   });
+
+  const KeyboardShortcutsDialog = useLoadedModule(keyboardShortcutsDialogLoader, shortcuts.shortcutsHelpOpen)?.KeyboardShortcutsDialog;
+  const FeedbackPromptLayer = useLoadedModule(feedbackPromptLayerLoader, feedbackPrompt.state !== 'hidden')?.FeedbackPromptLayer;
+  const PlayModeBar = useLoadedModule(playModeBarLoader, playMode.isActive)?.PlayModeBar;
 
   const handleAddEmptyStateBlock = () => {
     shortcuts.addBlock();
@@ -408,10 +513,32 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
     scrollToLastBlock();
   };
 
+  const handleAddEmptyStateBlockRef = useRef(handleAddEmptyStateBlock);
+  handleAddEmptyStateBlockRef.current = handleAddEmptyStateBlock;
+  useEffect(() => {
+    if (!pendingStartPlan || isLoadingFromServer || shownLinkError) return;
+    setPendingStartPlan(false);
+    if (!planHasItems) handleAddEmptyStateBlockRef.current();
+  }, [pendingStartPlan, isLoadingFromServer, shownLinkError, planHasItems]);
+
   return (
     <>
       {isLoadingFromServer ? (
         <PlannerLoadingScreen />
+      ) : shownLinkError ? (
+        <DynamicLinkErrorPage
+          kind={shownLinkError}
+          onCreatePlan={() => {
+            leaveLinkError();
+            setPendingStartPlan(true);
+          }}
+          onShowStart={leaveLinkError}
+          hasPlans={hasSessionHistory()}
+          onOpenStoredLink={storedLink ? () => {
+            clearLinkError();
+            loadSessionFromHistory(storedLink);
+          } : undefined}
+        />
       ) : (
     <DndContext
       sensors={sensors}
@@ -419,11 +546,12 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
+      onDragCancel={handleDragCancel}
     >
       {planHasItems && (
         <Helmet><title>{formatTitle(getWorkshopTitle(activeDay.workshop.title, t))}</title></Helmet>
       )}
-      <DragDropProvider value={{ activeId, activeData, activeParentId, dropIndicator }}>
+      <DragDropProvider value={{ activeId, activeData, activeParentId, dropIndicator, isDuplicating }}>
         {/* Planner chrome stays at the top; page-provided empty content follows it. */}
         <div
           ref={plannerHeaderRef}
@@ -485,7 +613,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
               onSharePopoverOpenChange={setSharePopoverOpen}
             />
           </div>
-          {playMode.isActive && (
+          {playMode.isActive && PlayModeBar && (
             <PlayModeBar
               dayLabel={liveDayLabel}
               label={playMode.currentDisplay?.label ?? null}
@@ -540,10 +668,10 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
         onLoadTemplate={dataActions.handleLoadTemplate}
         onAddBlockType={addBlockType}
         onUpdateBlockType={updateBlockType}
-        onDeleteBlockType={deleteBlockType}
+        onDeleteBlockType={handleDeleteBlockType}
         onAddPerson={addPerson}
         onUpdatePerson={updatePerson}
-        onDeletePerson={deletePerson}
+        onDeletePerson={handleDeletePerson}
         showFullPreviewText={showFullPreviewText}
         onSetShowFullPreviewText={preferences.setShowFullPreviewText}
         playModeSounds={playModeSounds}
@@ -565,7 +693,9 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
         onOpenFeedback={FEEDBACK_API_URL ? () => feedbackPrompt.controls.openFromMenu() : undefined}
         onOpenKeyboardShortcuts={shortcuts.showShortcutsHelpFromSettings}
       />
-      <KeyboardShortcutsDialog open={shortcuts.shortcutsHelpOpen} onOpenChange={shortcuts.setShortcutsHelpOpen} />
+      {KeyboardShortcutsDialog && (
+        <KeyboardShortcutsDialog open={shortcuts.shortcutsHelpOpen} onOpenChange={shortcuts.setShortcutsHelpOpen} />
+      )}
       {shortcuts.altHintsVisible && <KeyboardShortcutHints />}
           {/* Main content */}
           <div className="flex-1 min-w-0">
@@ -573,7 +703,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
         <div
           ref={timelineContentRef}
           data-testid="timeline-content"
-          className="mx-auto px-6 md:px-0 overflow-x-clip lg:overflow-x-visible"
+          className="mx-auto px-4 sm:px-6 md:px-0 overflow-x-clip lg:overflow-x-visible"
         >
           <Timeline
             key={multiDay ? activeDayId : undefined}
@@ -586,7 +716,10 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
             targetDuration={activeDay.workshop.targetDuration}
             durationLocked={activeDay.workshop.durationLocked}
             onUpdateItem={updateItem}
-            onDeleteItem={deleteItem}
+            onAddPerson={addPerson}
+            onDeleteItem={handleDeleteItem}
+            onRemoveBreakoutRoom={handleRemoveBreakoutRoom}
+            onConvertItem={handleConvertItem}
             onAddItem={addItem}
             onInsertItemAfter={insertItemAfter}
             onSaveToLibrary={dataActions.handleSaveToLibrary}
@@ -597,6 +730,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
             description={activeDay.workshop.description}
             onUpdateDescription={(desc) => updateMetadata({ description: desc })}
             onAddStartTimeClick={handleOpenStartTime}
+            onStartTimePick={(startTime) => updateMetadata({ startTime })}
             editingItem={editingItem}
             onEditingItemChange={setEditingItem}
             onEditFormUnsavedChange={setHasPendingFormEdits}
@@ -621,6 +755,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
             activeData={activeData}
             items={activeDay.items}
             blockTypes={activeDay.blockTypes}
+            isDuplicating={isDuplicating}
           />
         )}
       </DragOverlay>
@@ -635,6 +770,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
         onShowDisableServerDialogChange={serverLink.setShowDisableServerDialog}
         onConfirmDisableServer={serverLink.handleConfirmDisableServer}
         isOpeningMigratedSession={closeFlow.isOpeningMigratedSession}
+        isEscapeCloseConfirm={closeFlow.isEscapeCloseConfirm}
         showCloseConfirmDialog={closeFlow.showCloseConfirmDialog}
         onShowCloseConfirmDialogChange={closeFlow.handleCloseConfirmOpenChange}
         onConfirmCloseSession={closeFlow.handleConfirmCloseSession}
@@ -643,12 +779,14 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
       {/* Optional in-app feedback prompt (card + dialog). Rendered last so
           its fixed-position layer sits above every planner surface; the hook
           keeps the variant `hidden` when FEEDBACK_API_URL is not configured. */}
-      <FeedbackPromptLayer
-        variant={feedbackPrompt.state}
-        cardCountdownMs={feedbackPrompt.cardCountdownMs}
-        onOpenDialogFromCard={() => feedbackPrompt.controls.openDialogFromCard()}
-        controls={feedbackPrompt.controls}
-      />
+      {FeedbackPromptLayer && (
+        <FeedbackPromptLayer
+          variant={feedbackPrompt.state}
+          cardCountdownMs={feedbackPrompt.cardCountdownMs}
+          onOpenDialogFromCard={() => feedbackPrompt.controls.openDialogFromCard()}
+          controls={feedbackPrompt.controls}
+        />
+      )}
 
       {/* Slim time-distribution visualization anchored to the bottom of the
           sticky planner chrome. Opt-in (settings toggle, default OFF) AND
@@ -670,6 +808,7 @@ export const WorkshopPlanner = ({ prefillData, renderEmptyState, onReset }: Work
       )}
       </DndContext>
       )}
+      {isDraggingJson && <FileDropOverlay label={t('planner.dropJsonToImport')} />}
     </>
   );
 };

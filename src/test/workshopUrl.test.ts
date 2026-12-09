@@ -3,6 +3,8 @@ import {
   encodeWorkshopToUrl,
   decodeWorkshopFromUrl,
   getWorkshopFromHash,
+  hasUnreadableWorkshopHash,
+  toReadOnlyShareUrl,
   setWorkshopToHash,
   copyShareLink,
 } from '@/lib/workshopUrl';
@@ -113,6 +115,16 @@ describe('getWorkshopFromHash / setWorkshopToHash', () => {
     expect(getWorkshopFromHash()).toEqual(data);
   });
 
+  it('flags a #data= hash whose plan cannot be read, but not an intact or missing one', () => {
+    expect(hasUnreadableWorkshopHash()).toBe(false);
+    const encoded = encodeWorkshopToUrl(makeWorkshop());
+    window.history.replaceState(null, '', `${window.location.pathname}#data=${encoded}`);
+    expect(hasUnreadableWorkshopHash()).toBe(false);
+    const damaged = encoded.slice(0, 40) + 'X' + encoded.slice(41);
+    window.history.replaceState(null, '', `${window.location.pathname}#data=${damaged}`);
+    expect(hasUnreadableWorkshopHash()).toBe(true);
+  });
+
   it('writes the hash when items are present', () => {
     const data = makeWorkshop({
       items: [
@@ -167,6 +179,30 @@ describe('hasAnyItems', () => {
   });
   it('returns false when items is not an array', () => {
     expect(hasAnyItems({ ...makeWorkshop(), items: undefined as never })).toBe(false);
+  });
+});
+
+describe('toReadOnlyShareUrl', () => {
+  it('leaves a local v2 link untouched (no %3A for the colon)', () => {
+    const encoded = encodeWorkshopToUrl(makeWorkshop({ version: 'Ä $ + : test' }));
+    const url = `https://sessionplan.de/?day=2#data=${encoded}`;
+    expect(toReadOnlyShareUrl(url)).toBe(url);
+  });
+
+  it('removes only the write capability from a Dynamic Link', () => {
+    expect(toReadOnlyShareUrl('https://sessionplan.de/?id=abc#k=key-1&w=secret')).toBe(
+      'https://sessionplan.de/?id=abc#k=key-1',
+    );
+  });
+});
+
+describe('getWorkshopFromHash with a percent-encoded colon', () => {
+  it('opens links copied with v2%3A', () => {
+    const data = makeWorkshop({ version: 'Ä $ + : test' });
+    const broken = encodeWorkshopToUrl(data).replace(':', '%3A').replace(/\$/g, '%24');
+    window.history.replaceState(null, '', `${window.location.pathname}#data=${broken}`);
+    expect(getWorkshopFromHash()).toEqual(data);
+    window.history.replaceState(null, '', window.location.pathname);
   });
 });
 

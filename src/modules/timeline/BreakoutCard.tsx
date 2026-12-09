@@ -4,21 +4,24 @@ import { useSortable } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { WorkshopItem, BlockType, Person } from '@/types/workshop';
-import { Layers } from 'lucide-react';
+import { SquareSplitHorizontal } from 'lucide-react';
 import { ContainerDurationInput } from './atoms/ContainerDurationInput';
 import { DragHandle } from './atoms/DragHandle';
-import { DurationInput } from './atoms/DurationInput';
 import { DurationLockButton } from './atoms/DurationLockButton';
 import { ExpandToggle } from './atoms/ExpandToggle';
 import { ItemStartTime } from './atoms/ItemStartTime';
 import { Switch } from '@/components/primitives/switch';
+import { NumberStepper } from '@/components/atoms/NumberStepper';
 import { cn } from '@/lib/utils';
 import { BlockPreview } from './BlockPreview';
 import { useDragDropContext } from '@/hooks/useDragDropContext';
 import { PlayState } from '@/lib/playModeUtils';
 import { PersonAvatarList } from './atoms/PersonAvatarList';
 import { ItemActionsMenu } from './ItemActionsMenu';
+import { AddRoomCell, AddRoomEdge } from './atoms/AddRoomEdge';
+import { getItemConversions, type ItemConversionKind } from '@/lib/item-conversions';
 import { BlockTitleInput } from './BlockTitleInput';
+import { ItemHeader } from './atoms/ItemHeader';
 import {
   DEFAULT_LANES,
   MIN_LANES,
@@ -43,9 +46,11 @@ interface BreakoutCardProps extends ChildItemCallbacks {
   onDuplicate: () => void;
   onSaveToLibrary: () => void;
   onEditDetails: () => void;
+  onConvert?: (kind: ItemConversionKind) => void;
   onAddChild?: (type: 'block' | 'group' | 'breakout', laneIndex?: number) => void;
-  onEditDetailsOnTime?: () => void;
   onCreateBelow?: (item: WorkshopItem) => void;
+  /** Enter in the title while open: a block at the top of this container. */
+  onCreateInside?: (item: WorkshopItem) => void;
   onDeleteAndFocusPrev?: (item: WorkshopItem) => void;
   parentId?: string | null;
   playState?: PlayState;
@@ -63,9 +68,10 @@ export const BreakoutCard = ({
   onDuplicate,
   onSaveToLibrary,
   onEditDetails,
+  onConvert,
   onAddChild,
-  onEditDetailsOnTime,
   onCreateBelow,
+  onCreateInside,
   onDeleteAndFocusPrev,
   parentId = null,
   playState,
@@ -74,7 +80,7 @@ export const BreakoutCard = ({
 }: BreakoutCardProps) => {
   const { t } = useTranslation('common');
   const [isExpanded, setIsExpanded] = useState(true);
-  const { activeParentId: contextActiveParentId } = useDragDropContext();
+  const { activeParentId: contextActiveParentId, isDuplicating = false } = useDragDropContext();
 
   // Cross-highlight with the time-visualization strip. The breakout root
   // carries data-item-id, so the handlers live on this element — its inner
@@ -101,7 +107,7 @@ export const BreakoutCard = ({
     setNodeRef,
     transform,
     transition,
-    isDragging,
+    isDragging: isDragSource,
   } = useSortable({
     id: item.id,
     data: {
@@ -109,6 +115,8 @@ export const BreakoutCard = ({
       laneIndex: item.laneIndex,
     },
   });
+  // A copying (Alt) drag leaves the original in place, so it stays visible.
+  const isDragging = isDragSource && !isDuplicating;
 
   // Calculate total blocks across all lanes
   const totalBlocks = item.children?.length || 0;
@@ -126,8 +134,19 @@ export const BreakoutCard = ({
   const startTimeProps = {
     isFixed: !!item.fixedStartTime,
     onUnlock: () => onUpdate({ fixedStartTime: undefined }),
-    onEdit: onEditDetailsOnTime ?? onEditDetails,
+    onChange: (time: string) => onUpdate({ fixedStartTime: time }),
   };
+  // Rooms side by side (sm+): 1–3 share one row, more wrap into two columns.
+  const lanes = item.lanes || DEFAULT_LANES;
+  const canAddRoomFromEdge = !item.sameInAllBreakouts && lanes < MAX_LANES;
+  const roomsWrap = lanes > 3;
+  const lastRoomRow = Math.ceil(lanes / 2);
+  // An odd number of wrapped rooms leaves an empty cell in the last row: it takes the add action instead of the strip.
+  const hasEmptyRoomCell = roomsWrap && lanes % 2 === 1;
+  const handleAddRoom = () => {
+    onUpdate({ lanes: lanes + 1 });
+  };
+
   const handleToggleDurationLock = () => onUpdate({ durationLocked: !item.durationLocked });
 
   return (
@@ -146,7 +165,7 @@ export const BreakoutCard = ({
             className="flex items-center gap-1"
             unlockButtonClassName="inline-flex items-center justify-center rounded-md p-1.5 text-primary-text hover:text-foreground transition-colors print:hidden"
             lockIconClassName="h-3 w-3"
-            timeButtonClassName="time-badge font-medium text-primary-text is-clickable"
+            timeButtonClassName="time-badge font-medium text-primary-text is-editable"
           />
         )}
         <div className="flex flex-col items-center gap-1 mt-1">
@@ -157,7 +176,7 @@ export const BreakoutCard = ({
             iconClassName="h-3 w-3"
           />
           <ContainerDurationInput item={item} onUpdate={onUpdate} className="duration-input w-8 h-7 print:pb-0" />
-          <span className="text-xs text-muted-foreground">Min.</span>
+          <span className="text-xs text-muted-foreground">{t('units.min')}</span>
         </div>
       </div>
 
@@ -170,79 +189,85 @@ export const BreakoutCard = ({
           transition,
           opacity: isDragging ? 0 : 1,
         }}
-        onClick={onEditDetails}
-        {...hoverHandlers}
         className={cn(
-          'block-card group shadow-none bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout/60 fade-in flex-1 cursor-pointer [&:not(:has(.block-card:hover)):hover]:bg-block-breakout/10 transition-shadow',
-          isDragging && 'dragging opacity-50',
+          // No `.block-card` here: its hover outline would cover the rooms; only the header reacts.
+          'relative overflow-hidden bg-block-breakout-bg rounded-lg border-2 border-dashed border-block-breakout/60 fade-in flex-1 transition-shadow',
+          'print:border-solid print:border-gray-300 print:shadow-none',
+          isDragging && 'shadow-xl ring-2 ring-primary/20 opacity-50',
           playState === 'current' && 'border-primary',
           isHighlighted && 'time-card-highlight',
         )}
       >
+        {/* Header: the only part that opens the details and shows the hover state */}
         <div
+          onClick={onEditDetails}
+          {...hoverHandlers}
           className={cn(
-            'flex items-start gap-3 p-4 pl-5',
+            'group flex items-start gap-3 p-4 pl-5 cursor-pointer hover:bg-block-breakout/10 transition-colors',
             isExpanded && 'border-b border-b-block-breakout/20',
           )}
         >
           {/* Mobile: toggle stacked under the drag handle to free horizontal space; sm+: inline */}
           <div className="flex flex-col items-start shrink-0 sm:contents">
-            <DragHandle label={t('actions.move')} attributes={attributes} listeners={listeners} />
+            <DragHandle
+              label={t('actions.move')}
+              attributes={attributes}
+              listeners={listeners}
+              // Its time row is a little taller than a block's: keep the icon centred on it
+              className="max-sm:[@media(pointer:coarse)]:mt-0"
+            />
             <ExpandToggle isExpanded={isExpanded} onToggle={() => setIsExpanded(!isExpanded)} stacked />
           </div>
 
           <div className="flex-1 min-w-0">
-            <div className="sm:hidden flex items-center gap-2 mb-2 text-xs">
-              {timeDisplay && (
-                <ItemStartTime
-                  {...startTimeProps}
-                  time={timeDisplay}
-                  className="flex items-center gap-1"
-                  unlockButtonClassName="inline-flex items-center justify-center rounded-md p-1.5 text-primary-text hover:text-foreground transition-colors print:hidden"
-                  lockIconClassName="h-3 w-3"
-                  timeButtonClassName="font-medium text-primary-text time-badge is-clickable"
-                />
-              )}
-              <div className="flex items-center gap-1">
-                <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-12 h-6" />
-                <span className="text-muted-foreground">Min.</span>
-                <DurationLockButton
-                  isLocked={!!item.durationLocked}
-                  onToggle={handleToggleDurationLock}
-                  className="ml-1 inline-flex items-center justify-center rounded-md p-1.5 text-muted-foreground hover:text-foreground transition-colors print:hidden"
-                  iconClassName="h-3.5 w-3.5"
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap sm:flex-nowrap justify-between gap-2 sm:gap-4 items-start">
-              <div className="w-full sm:w-auto sm:flex-1 min-w-0">
+            <ItemHeader
+              meta={
+                <div className="flex items-center gap-2 text-xs">
+                  {timeDisplay && (
+                    <ItemStartTime
+                      {...startTimeProps}
+                      time={timeDisplay}
+                      className="flex items-center gap-1"
+                      unlockButtonClassName="inline-flex items-center justify-center rounded-md p-1.5 text-primary-text hover:text-foreground transition-colors print:hidden"
+                      lockIconClassName="h-3 w-3"
+                      timeButtonClassName="font-medium text-primary-text time-badge is-editable"
+                    />
+                  )}
+                  <div className="flex items-center gap-1">
+                    <ContainerDurationInput item={item} onUpdate={onUpdate} className="w-12 h-6" />
+                    <span className="text-muted-foreground">{t('units.min')}</span>
+                    <DurationLockButton
+                      isLocked={!!item.durationLocked}
+                      onToggle={handleToggleDurationLock}
+                      className="ml-1 inline-flex items-center justify-center rounded-md p-1.5 text-muted-foreground hover:text-foreground transition-colors print:hidden"
+                      iconClassName="h-3.5 w-3.5"
+                    />
+                  </div>
+                </div>
+              }
+              title={
                 <BlockTitleInput
                   item={item}
                   onUpdate={onUpdate}
-                  onCreateBelow={onCreateBelow}
+                  onCreateBelow={isExpanded ? onCreateInside : onCreateBelow}
                   onDeleteAndFocusPrev={onDeleteAndFocusPrev}
                   placeholderKey="block.breakoutTitlePlaceholder"
                   onClick={(e) => e.stopPropagation()}
                 />
-              </div>
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
-                <div className="flex items-center gap-2 mt-1">
+              }
+              extra={
+                <div className="flex items-center gap-2">
                   <div className="flex items-center gap-2 print:hidden" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center gap-1">
-                      <Layers className="h-3.5 w-3.5 text-muted-foreground" />
-                      <DurationInput
+                      <SquareSplitHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
+                      <NumberStepper
                         value={item.lanes || DEFAULT_LANES}
-                        onChange={(e) => {
-                          const newLanes = Math.max(
-                            MIN_LANES,
-                            Math.min(MAX_LANES, parseInt(e.target.value) || DEFAULT_LANES),
-                          );
-                          onUpdate({ lanes: newLanes });
-                        }}
-                        className="w-10 h-6"
+                        onValueChange={(lanes) => onUpdate({ lanes })}
                         min={MIN_LANES}
                         max={MAX_LANES}
-                        title={t('dialog.rooms')}
+                        label={t('dialog.rooms')}
+                        decrementLabel={t('dialog.removeRoom')}
+                        incrementLabel={t('dialog.addRoom')}
                       />
                     </div>
                     <div className="flex items-center gap-1.5 pl-2 border-l">
@@ -250,8 +275,9 @@ export const BreakoutCard = ({
                         htmlFor={`same-${item.id}`}
                         className="text-xs text-muted-foreground cursor-pointer select-none -mr-1"
                       >
-                        <span className="hidden sm:inline">{t('dialog.sameInAllRooms').split(' ').slice(0, -1).join(' ')} </span>{t('dialog.sameInAllRooms').split(' ').at(-1)}
-                      </label>                      
+                        <span className="hidden sm:inline">{t('dialog.sameInAllRooms')}</span>
+                        <span className="sm:hidden">{t('dialog.sameInAllRoomsShort')}</span>
+                      </label>
                       <Switch
                         id={`same-${item.id}`}
                         checked={item.sameInAllBreakouts || false}
@@ -261,9 +287,7 @@ export const BreakoutCard = ({
                     </div>
                   </div>
 
-                  <span
-                    className="inline-block text-xs px-2 py-0.5 rounded-full font-medium bg-block-breakout-bg text-block-breakout-foreground"
-                  >
+                  <span className="inline-block text-xs px-2 py-0.5 rounded-full font-medium bg-block-breakout-bg text-block-breakout-foreground">
                     Breakout
                     {totalBlocks > 0 && isSmUp && (
                       <>
@@ -277,19 +301,20 @@ export const BreakoutCard = ({
                     )}
                   </span>
                 </div>
-
-                <PersonAvatarList personIds={item.personIds || []} persons={persons} className="mt-1" />
-
-                {/* Actions - always pinned to the right edge */}
+              }
+              persons={<PersonAvatarList personIds={item.personIds || []} persons={persons} />}
+              actions={
                 <ItemActionsMenu
                   onEditDetails={onEditDetails}
                   onDuplicate={onDuplicate}
                   onSaveToLibrary={onSaveToLibrary}
+                  conversions={onConvert ? getItemConversions(item, parentId !== null) : []}
+                  onConvert={onConvert}
                   onDelete={onDelete}
-                  className="ml-auto"
                 />
-              </div>
-            </div>
+              }
+              classNames={{ meta: 'sm:hidden' }}
+            />
 
             <BlockPreview notes={item.notes} material={item.material} showFullText={showFullPreviewText} onUpdate={onUpdate} />
           </div>
@@ -298,8 +323,10 @@ export const BreakoutCard = ({
         {isExpanded && (
           <div
             ref={setDroppableRef}
+            // Explicit rows: the strip's grid placement then ends at the last row, not at the padding edge.
+            style={roomsWrap && !item.sameInAllBreakouts ? { gridTemplateRows: `repeat(${lastRoomRow}, auto)` } : undefined}
             className={cn(
-              'bg-block-breakout-bg rounded-b-lg',
+              'group/rooms relative bg-block-breakout-bg rounded-b-lg',
               item.sameInAllBreakouts && `p-4`,
               !item.sameInAllBreakouts && `sm:p-4 grid grid-cols-2 gap-0 sm:gap-4 pt-1`,
               // Small screens: never more than 2 rooms side by side, extra rooms wrap
@@ -307,12 +334,21 @@ export const BreakoutCard = ({
               (!item.children || item.children.length === 0) && 'min-h-[100px]',
             )}
           >
+            {canAddRoomFromEdge && !hasEmptyRoomCell && (
+              <AddRoomEdge
+                label={t('dialog.addRoom')}
+                onAdd={handleAddRoom}
+                // sm+: from 4 rooms on they wrap into two columns; the strip then only runs along the last row.
+                style={roomsWrap ? { gridRow: `${lastRoomRow} / ${lastRoomRow + 1}` } : undefined}
+                // Below sm the rooms reach the card edge: no room for the strip.
+                // Like the full-height strip, it reaches 4px past the rooms.
+                className={cn('w-4 min-w-0 max-sm:!hidden', roomsWrap && '-inset-y-1')}
+              />
+            )}
             {item.sameInAllBreakouts ? (
               <div className={cn('-m-4 p-4 rounded-b-lg', isOver && 'bg-block-breakout/10 border-primary')}>
                 <SameInAllLanesView
                   {...childCallbacks}
-                  // A child's time opens its details here without focusing the time field.
-                  onEditChildDetailsOnTime={undefined}
                   item={item}
                   blockTypes={blockTypes}
                   persons={persons}
@@ -332,6 +368,9 @@ export const BreakoutCard = ({
                 onAddChild={onAddChild}
                 childPlayStates={childPlayStates}
               />
+            )}
+            {canAddRoomFromEdge && hasEmptyRoomCell && (
+              <AddRoomCell label={t('dialog.addRoom')} onAdd={handleAddRoom} className="max-sm:!hidden" />
             )}
           </div>
         )}

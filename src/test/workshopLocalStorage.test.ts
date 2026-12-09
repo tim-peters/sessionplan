@@ -5,12 +5,15 @@ import {
   upsertSessionToHistory,
   removeSessionFromHistory,
   updateSessionLastOpened,
+  markSessionVersionSeen,
   getTemplates,
   saveTemplate,
   deleteTemplate,
   getBlockLibrary,
   saveBlockToLibrary,
   deleteBlockFromLibrary,
+  restoreBlockToLibrary,
+  restoreTemplate,
   clearAllData,
   getSidebarCollapsed,
   hasSidebarPreference,
@@ -237,6 +240,24 @@ describe('session history', () => {
     expect(entry?.lastOpenedAt).toBe(t + 5000);
   });
 
+  it('marks a seen dynamic-link version without ever lowering it', () => {
+    const now = Date.now();
+    const base = {
+      title: 'T', createdAt: now, updatedAt: now, lastOpenedAt: now,
+      itemCount: 0, totalDuration: 0, type: 'dynamic' as const,
+    };
+    upsertSessionToHistory({ ...base, id: 'a', serverKey: 'K1', seenVersion: 3 });
+    upsertSessionToHistory({ ...base, id: 'b', serverKey: 'K2' });
+
+    markSessionVersionSeen('K1', 5);
+    markSessionVersionSeen('K1', 4);
+    markSessionVersionSeen('K2', 1);
+    markSessionVersionSeen('unknown', 9);
+
+    const byId = Object.fromEntries(getSessionHistory().map((entry) => [entry.id, entry.seenVersion]));
+    expect(byId).toEqual({ a: 5, b: 1 });
+  });
+
   it('updateSessionLastOpened is a no-op for unknown ids', () => {
     const t = Date.now();
     upsertSessionToHistory({
@@ -289,6 +310,31 @@ describe('templates & library', () => {
     await deleteBlockFromLibrary(saved.id);
     const all = await getBlockLibrary();
     expect(all.find((b) => b.id === saved.id)).toBeUndefined();
+  });
+
+  it('puts a deleted template back at its old position, once', async () => {
+    const first = await saveTemplate('First', makeWorkshop());
+    await saveTemplate('Second', makeWorkshop());
+    const before = (await getTemplates()).map((t) => t.id);
+
+    const deleted = await deleteTemplate(first.id);
+    expect(deleted?.entry.id).toBe(first.id);
+    await restoreTemplate(deleted!);
+    await restoreTemplate(deleted!);
+    expect((await getTemplates()).map((t) => t.id)).toEqual(before);
+    expect(await deleteTemplate('missing')).toBeNull();
+  });
+
+  it('puts a deleted library block back at its old position, once', async () => {
+    const first = await saveBlockToLibrary('First', makeBlock());
+    await saveBlockToLibrary('Second', makeBlock());
+    const before = (await getBlockLibrary()).map((b) => b.id);
+
+    const deleted = await deleteBlockFromLibrary(first.id);
+    expect(deleted?.entry.id).toBe(first.id);
+    await restoreBlockToLibrary(deleted!);
+    await restoreBlockToLibrary(deleted!);
+    expect((await getBlockLibrary()).map((b) => b.id)).toEqual(before);
   });
 
   it('clearAllData wipes everything and re-initialises the library', async () => {
